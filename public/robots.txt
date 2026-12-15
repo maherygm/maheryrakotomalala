@@ -1,0 +1,6 @@
+# https://mahery-rakotomalala.vercel.app
+User-agent: *
+Allow: /
+
+# Sitemaps
+Sitemap: https://mahery-rakotomalala.vercel.app/sitemap.xml
