@@ -5,9 +5,9 @@ import { lenis } from "./useSmoothScroll";
 type VTDoc = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
 
 /**
- * Navigation par ancres (#works…) avec fondu entre les vues (View Transitions API).
- * - Repli : défilement fluide si l'API n'existe pas ; saut direct si mouvement réduit.
- * - Jamais bloquant : la transition dure 300 ms et n'intercepte aucun événement.
+ * Navigation par ancres (#works…) avec transition de page (View Transitions API).
+ * Adapté du pattern page-transition (SPA Vite) : sortie floue + entrée ease-out.
+ * Repli : Lenis smooth / saut direct si mouvement réduit.
  */
 export function usePageTransition() {
   useEffect(() => {
@@ -28,8 +28,10 @@ export function usePageTransition() {
       };
       const d = document as VTDoc;
       if (prefersReduced()) return go();
-      if (d.startViewTransition) d.startViewTransition(go);
-      else if (lenis) lenis.scrollTo(target as HTMLElement, { duration: 1.4 });
+      if (d.startViewTransition) {
+        const vt = d.startViewTransition(go);
+        vt?.finished.catch(() => {});
+      } else if (lenis) lenis.scrollTo(target as HTMLElement, { duration: 1.4 });
       else target.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     document.addEventListener("click", onClick);
