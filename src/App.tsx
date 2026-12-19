@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { Suspense, lazy, useCallback, useState } from "react";
 import Preloader from "./components/Preloader";
 import FloatingNav from "./components/FloatingNav";
 import Hero from "./components/Hero";
@@ -11,6 +11,8 @@ import Resume from "./components/Resume";
 import Faq from "./components/Faq";
 import Closing from "./components/Closing";
 import Footer from "./components/Footer";
+import StoryAct from "./components/build/StoryAct";
+const PageStory3D = lazy(() => import("./components/build/PageStory3D"));
 import { usePageTransition, useSmoothScroll } from "./motion";
 
 export default function App() {
@@ -23,9 +25,26 @@ export default function App() {
       <Preloader onDone={done} />
       <FloatingNav />
       <main id="main">
-        <Hero ready={ready} /><Intro /><Works /><Services /><Process /><About /><Resume /><Faq /><Closing />
+        <Hero ready={ready} />
+        <StoryAct i={0} /><StoryAct i={1} />
+        <Intro />
+        <StoryAct i={2} />
+        <Works />
+        <StoryAct i={3} />
+        <Services />
+        <StoryAct i={4} />
+        <Process />
+        <StoryAct i={5} />
+        <About />
+        <StoryAct i={6} />
+        <Resume />
+        <StoryAct i={7} /><StoryAct i={8} />
+        <Faq />
+        <StoryAct i={9} /><StoryAct i={10} />
+        <Closing />
       </main>
       <Footer />
+      <Suspense fallback={null}><PageStory3D /></Suspense>
     </>
   );
 }
