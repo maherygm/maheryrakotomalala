@@ -4,7 +4,7 @@ export const ROLE = "Développeur front-end · Full Stack · IA";
 export const LOCATION = "Madagascar";
 export const GITHUB = "https://github.com/maherygm";
 export const GITHUB_LABEL = "github.com/maherygm";
-export const SITE = "https://mahery-rakotomalala.vercel.app";
+export const SITE = "https://maheryrakotomalala.vercel.app";
 /** Adresse e-mail de contact (issue du CV). Si vide, le GitHub sert de contact. */
 export const EMAIL = "maheryrak1234@gmail.com";
 export const CONTACT_HREF = EMAIL ? `mailto:${EMAIL}` : GITHUB;

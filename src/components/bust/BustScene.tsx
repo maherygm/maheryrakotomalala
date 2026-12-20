@@ -163,14 +163,14 @@ function dustGeometry(n: number) {
   return g;
 }
 
-interface Props { tier: Tier; drive: MutableRefObject<Drive>; onAct: (i: number) => void; onProgress: (o: number) => void }
+interface Props { tier: Tier; drive: MutableRefObject<Drive>; onAct: (i: number) => void }
 
 /**
  * Le buste sous un projecteur, dans le noir. Chaque acte règle sa matière (plâtre, courbes de niveau, points, orbite, or),
  * sa caméra et sa lumière ; tout est interpolé selon f, la position du récit écrite par la page, en passant par un nuage de poussière.
  * À l'arrivée, les points convergent vers le buste puis le plâtre apparaît (intro jouée une fois, au départ du préchargeur).
  */
-export default function BustScene({ tier, drive, onAct, onProgress }: Props) {
+export default function BustScene({ tier, drive, onAct }: Props) {
   const gltf = useGLTF(MODEL, DRACO);
   const bust = useRef<THREE.Group>(null);
   const spot = useRef<THREE.SpotLight>(null);
@@ -287,7 +287,6 @@ export default function BustScene({ tier, drive, onAct, onProgress }: Props) {
     ((shaft.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.uColor.value.copy(C.key[i]).lerp(C.key[i + 1], t);
     state.scene.environmentIntensity = lerp(0.14, 1.1, gold);
 
-    onProgress(f / LAST);
     const idx = Math.round(f);
     if (idx !== s.act) { s.act = idx; onAct(idx); }
   });

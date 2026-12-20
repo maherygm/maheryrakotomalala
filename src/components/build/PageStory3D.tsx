@@ -7,7 +7,7 @@ import Post from "../world/Post";
 import { useAmbient } from "../world/useAmbient";
 import { detectTier, type Tier } from "../world/world";
 import BustScene from "../bust/BustScene";
-import { LAST, STAGES, intro, type Drive } from "../bust/acts";
+import { LAST, intro, type Drive } from "../bust/acts";
 
 /**
  * Scène 3D fixe derrière toute la page : elle se montre à travers les actes ([data-act] : hero, StoryAct, Projets, blocs transparents)
@@ -106,10 +106,7 @@ export default function PageStory3D() {
   const [act, setAct] = useState(0);
   const drive = useRef<Drive>({ f: 0 });
   const knots = useRef<Knot[]>([]);
-  const pct = useRef<HTMLSpanElement>(null);
-  const fill = useRef<HTMLElement>(null);
   const ui = useRef<HTMLDivElement>(null);
-  const shownPct = useRef(-1);
   const sound = useAmbient();
   const on = !reduced && !broken;
 
@@ -137,7 +134,7 @@ export default function PageStory3D() {
         const r = el.getBoundingClientRect(), t = r.top + scrollY, B = r.bottom + scrollY, p = spans[spans.length - 1];
         if (p && t - p[1] < 2) p[1] = B; else spans.push([t, B]);
       }
-      const tops = [...(ui.current?.querySelectorAll<HTMLElement>(".wn-chap, .wn-hud") ?? [])].map((e) => e.getBoundingClientRect().top);
+      const tops = [...(ui.current?.querySelectorAll<HTMLElement>(".wn-snd") ?? [])].map((e) => e.getBoundingClientRect().top);
       if (tops.length) zone = Math.min(...tops) - 16;
       check();
     };
@@ -159,17 +156,10 @@ export default function PageStory3D() {
     return () => { ro.disconnect(); removeEventListener("resize", remeasure); removeEventListener("scroll", check); ios.forEach((io) => io.disconnect()); sheets(); html.classList.remove("ps-3d"); ScrollTrigger.refresh(); };
   }, [on]);
 
-  // HUD : écrit directement dans le DOM (pas de re-render React à chaque image)
-  const onProgress = useCallback((o: number) => {
-    const v = Math.round(o * 100);
-    if (v !== shownPct.current && pct.current) { shownPct.current = v; pct.current.textContent = String(v).padStart(3, "0"); }
-    if (fill.current) fill.current.style.transform = `scaleX(${o})`;
-  }, []);
   const degrade = useCallback(() => setTier((t) => (t === "high" ? "mid" : "low")), []);
   const fail = useCallback(() => setBroken(true), []);
 
   if (!on) return null;
-  const S = STAGES[act];
   return (
     <>
       <div className={`ps-stage${live ? " on" : ""}`} aria-hidden>
@@ -182,7 +172,7 @@ export default function PageStory3D() {
             <PerformanceMonitor onDecline={degrade} flipflops={2} />
             <Driver drive={drive} knots={knots} />
             <Suspense fallback={null}>
-              <BustScene tier={tier} drive={drive} onAct={setAct} onProgress={onProgress} />
+              <BustScene tier={tier} drive={drive} onAct={setAct} />
             </Suspense>
             {tier !== "low" && <Post tier={tier} />}
           </Canvas>
@@ -192,18 +182,6 @@ export default function PageStory3D() {
       {/* le hero (acte 00) a son propre texte : le HUD n'apparaît qu'à partir de l'acte 01 */}
       <div ref={ui} className={`ps-ui${hud && live && act > 0 ? " on" : ""}`}>
         <LoadBar />
-        <div className="wn-hud" aria-hidden>
-          <div className="wn-hud-pct"><span ref={pct}>000</span><small>%</small></div>
-          <div className="wn-hud-stage"><small>Acte {S.n} / {STAGES[LAST].n}</small><b>{S.label}</b></div>
-          <div className="wn-hud-bar"><i ref={fill} /></div>
-        </div>
-        <nav className="wn-chap" aria-label="Actes du récit">
-          {STAGES.map((s, i) => (
-            <a key={s.n} href={`#${s.id ?? `acte-${s.n}`}`} className={act === i ? "on" : ""} aria-current={act === i ? "step" : undefined}>
-              <b>{s.n}</b><span>{s.label}</span>
-            </a>
-          ))}
-        </nav>
         <button type="button" className="wn-snd" onClick={sound.toggle} aria-pressed={sound.on} aria-label={sound.on ? "Couper l'ambiance sonore" : "Activer l'ambiance sonore"}>
           {sound.on ? "Son · on" : "Son · off"}
         </button>
