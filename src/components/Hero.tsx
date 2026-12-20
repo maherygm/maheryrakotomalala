@@ -1,65 +1,29 @@
-import { NAME, FULL_NAME, ROLE, GITHUB, GITHUB_LABEL, projects } from "../data";
-import HeroStage from "./HeroStage";
-import HiReveal from "./HiReveal";
-import { LottieIcon } from "../motion";
-import pulse from "../motion/lottie/pulse.json";
+import { FULL_NAME, LOCATION, NAME, ROLE } from "../data";
 
-const HI_LABEL = `Bonjour, je suis ${NAME}. Je conçois des applications web rapides, modernes et j'y intègre l'IA.`;
-
+/**
+ * Hero = acte 00 du récit : bloc transparent (.sa) derrière lequel le buste 3D apparaît (BustScene).
+ * Sans 3D (mouvement réduit, WebGL absent), le rendu fixe du buste (bust-poster.webp) prend sa place.
+ */
 export default function Hero({ ready }: { ready: boolean }) {
   return (
-    <div className="page">
-      <section className={`ah-hero${ready ? " ready" : ""}`}>
-        <a className="ah-logo" href="#" aria-label={`${NAME} — retour en haut`}>
-          <b><img src="/avatar.webp" alt="" width={34} height={34} decoding="async" /></b>
-          {NAME}
-        </a>
-        <HeroStage name={NAME} ready={ready} />
-        <p className="ah-role">Développeur front-end &amp; IA</p>
-        <div className="ah-cta">
-          <a className="c1" href="#works">Voir mes travaux <i>→</i></a>
-          <a className="c2" href="#contact">Me contacter</a>
+    <section className={`sa hero${ready ? " ready" : ""}`} id="acte-00" data-act={0} aria-label={`${FULL_NAME}, ${ROLE}`}>
+      <img className="hero-poster" src="/bust-poster.webp" alt="" width={1080} height={1350} decoding="async" />
+      <div className="hero-in">
+        <p className="hero-k"><i aria-hidden />Portfolio 2026 · {LOCATION}</p>
+        <h1 className="hero-t">
+          <span className="l"><span>{NAME}</span></span>
+          <span className="l"><span><em>Rakotomalala</em></span></span>
+        </h1>
+        <p className="hero-r">Développeur front-end, full stack &amp; IA. Je conçois des applications web rapides et modernes, et j'y intègre l'intelligence artificielle.</p>
+        <div className="hero-cta">
+          <a className="btn" href="#works">Voir mes travaux <i>→</i></a>
+          <a className="tl" href="#contact">Me contacter</a>
         </div>
-        <div className="ah-trust">
-          <div className="av" aria-hidden="true">
-            <i><img src="/avatar.webp" alt="" width={30} height={30} decoding="async" /></i>
-            <i><img src="/poses/welcome.webp" alt="" width={30} height={30} loading="lazy" decoding="async" /></i>
-            <i><img src="/poses/laptop.webp" alt="" width={30} height={30} loading="lazy" decoding="async" /></i>
-            <i>+12</i>
-          </div>
-          <span>{projects.length} projets en vedette, plus de 49 dépôts sur GitHub</span>
-        </div>
-        <aside className="ah-panel">
-          <nav className="ah-pnav">
-            <a href="#works">Travaux</a><a href="#about">À propos</a>
-            <a href="#services">Services</a><a href="#contact">Contact</a>
-          </nav>
-          <HiReveal
-            label={HI_LABEL}
-            parts={[
-              { text: "Bonjour, je suis " },
-              { text: NAME, em: true },
-              { text: ". Je conçois des applications web " },
-              { text: "rapides, modernes", em: true },
-              { text: " et j'y intègre l'IA." },
-            ]}
-          />
-          <ul className="ah-pts">
-            <li>Code propre et accessible</li><li>Animations fluides</li><li>Responsive sur tous les écrans</li>
-          </ul>
-          <div className="ah-res">
-            <div className="k">Profil</div>
-            <div className="ah-card">
-              <b>{FULL_NAME}</b>
-              <span>{ROLE}</span>
-              <a href={GITHUB} target="_blank" rel="noreferrer">Voir mon GitHub <i>→</i></a>
-            </div>
-            <div className="ah-meta">{GITHUB_LABEL}</div>
-            <div className="ah-meta on" style={{ display: "flex", alignItems: "center", gap: 4 }}><LottieIcon data={pulse} size={22} label="" />Ouvert aux missions</div>
-            <div className="ah-meta" style={{ fontFamily: "'Mona Sans'", textTransform: "none", fontSize: 13 }}>React · TypeScript · LangChain · Node</div>
-          </div>
-        </aside>
-      </section>
-    </div>
+      </div>
+      <div className="hero-foot" aria-hidden>
+        <span><b />Ouvert aux missions</span>
+        <span>Faites défiler</span>
+      </div>
+    </section>
   );
 }

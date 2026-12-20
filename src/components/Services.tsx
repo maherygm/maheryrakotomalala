@@ -5,7 +5,7 @@ import { DrawIcon, GenerativeArt, SplitReveal, type IconName } from "../motion";
 
 const icons: IconName[] = ["code", "mobile", "pen", "cube", "server"];
 
-const tints: [string, string][] = [["#cfe3f2", "#b9d3e6"], ["#d3e8d6", "#bfdcc4"], ["#f1e2c9", "#e6d2b0"], ["#f2d7cc", "#e8c0b0"], ["#e2d9f0", "#cfc2e4"]];
+const tints: [string, string][] = [["#121a22", "#0c1117"], ["#101c14", "#0a120d"], ["#211a10", "#140f09"], ["#22140f", "#150c09"], ["#17131f", "#0e0b13"]];
 
 export default function Services() {
   const [act, setAct] = useState(0);

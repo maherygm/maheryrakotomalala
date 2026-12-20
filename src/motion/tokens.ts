@@ -29,4 +29,4 @@ export const DIST = { rise: 32, parallax: 6 } as const; // px / % de déplacemen
 export const SCROLL_START = "top 86%";
 
 /** Palette partagée par les visuels génératifs, la 3D et l'ASCII. */
-export const PALETTE = { ink: "#0e0e0e", accent: "#ff4d1f", orange: "#e98a33", cream: "#fdf7f1" } as const;
+export const PALETTE = { ink: "#0e0e0e", accent: "#e2ad62", orange: "#e98a33", cream: "#fdf7f1" } as const;

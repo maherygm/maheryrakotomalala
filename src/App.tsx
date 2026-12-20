@@ -15,6 +15,7 @@ import StoryAct from "./components/build/StoryAct";
 const PageStory3D = lazy(() => import("./components/build/PageStory3D"));
 import { usePageTransition, useSmoothScroll } from "./motion";
 
+/** Le hero est l'acte 00 et les projets l'acte 03 ; chaque autre acte introduit la section qui le suit (regard → intro, points → services…). */
 export default function App() {
   const [ready, setReady] = useState(false);
   useSmoothScroll();
@@ -26,21 +27,19 @@ export default function App() {
       <FloatingNav />
       <main id="main">
         <Hero ready={ready} />
-        <StoryAct i={0} /><StoryAct i={1} />
+        <StoryAct i={1} />
         <Intro />
         <StoryAct i={2} />
         <Works />
-        <StoryAct i={3} />
-        <Services />
         <StoryAct i={4} />
-        <Process />
+        <Services />
         <StoryAct i={5} />
-        <About />
+        <Process />
         <StoryAct i={6} />
+        <About />
         <Resume />
-        <StoryAct i={7} /><StoryAct i={8} />
         <Faq />
-        <StoryAct i={9} /><StoryAct i={10} />
+        <StoryAct i={7} />
         <Closing />
       </main>
       <Footer />

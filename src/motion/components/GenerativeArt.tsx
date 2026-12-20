@@ -76,7 +76,7 @@ interface Props {
  * Illustration vectorielle procédurale, tracée (stroke-dashoffset) à l'apparition.
  * Personnalisation : seed = forme, variant = famille, c1/c2 = fond, ink/accent = traits.
  */
-export default function GenerativeArt({ seed, variant, c1 = "#ece9e3", c2 = "#dcd6cb", ink = "rgba(14,14,14,.62)", accent = PALETTE.accent, active, parallax, className = "" }: Props) {
+export default function GenerativeArt({ seed, variant, c1 = "#16130f", c2 = "#0e0c0a", ink = "rgba(242,237,228,.5)", accent = PALETTE.accent, active, parallax, className = "" }: Props) {
   const v: ArtVariant = typeof variant === "number" ? VARIANTS[variant % VARIANTS.length] : variant ?? VARIANTS[hash(seed) % VARIANTS.length];
   const shapes = useMemo(() => build(v, rng(hash(seed + v))), [seed, v]);
   const root = useRef<SVGSVGElement>(null);

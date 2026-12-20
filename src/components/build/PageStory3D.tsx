@@ -6,28 +6,29 @@ import { ScrollTrigger, useReducedMotion } from "../../motion";
 import Post from "../world/Post";
 import { useAmbient } from "../world/useAmbient";
 import { detectTier, type Tier } from "../world/world";
-import BuildScene from "./BuildScene";
-import { LAST, STAGES, type Drive } from "./build";
+import BustScene from "../bust/BustScene";
+import { LAST, STAGES, intro, type Drive } from "../bust/acts";
 
 /**
- * Scène 3D fixe derrière toute la page : elle se montre à travers les actes (StoryAct, blocs transparents)
- * et suit le scroll de la page d'un acte à l'autre. Les sections de contenu, opaques, la recouvrent entre deux actes.
+ * Scène 3D fixe derrière toute la page : elle se montre à travers les actes ([data-act] : hero, StoryAct, Projets, blocs transparents)
+ * et suit le scroll de la page d'un acte à l'autre. Les sections de contenu, opaques, la recouvrent entre deux actes ;
+ * elles entrent et sortent comme des feuillets posés sur la scène (coins arrondis, liseré doré), pendant que le buste se défait et se reforme.
  * Garde-fous : mouvement réduit / WebGL absent / .glb manquant → rien ici, les actes restent des bandes de texte.
  */
 
 type Knot = [y: number, f: number]; // y : centre de l'écran (px, repère document)
 
-/** Part de la hauteur d'écran, de part et d'autre du centre d'un acte, où le plan reste immobile (le temps de lire). */
-const HOLD = 0.2;
+/** Part de la hauteur d'écran sur laquelle le plan se forme après une jonction (et se défait avant la suivante) ; au plus un quart du bloc. */
+const RAMP = 0.6;
 
-/** f = i au centre du bloc i (tenu sur ± HOLD écran), i ± 0,5 quand il entre / sort de l'écran ; constant tant qu'une section le recouvre. */
+/** f = i sur tout le bloc i sauf ses bords (le plan est tenu le temps de lire), i ± 0,5 quand il entre / sort de l'écran ; constant tant qu'une section le recouvre. */
 function knotsFor(spans: [top: number, bot: number][], vh: number): Knot[] {
-  const k: Knot[] = [], hold = HOLD * vh;
+  const k: Knot[] = [];
   spans.forEach(([top, bot], i) => {
-    const enter = top - vh / 2, prev = k[k.length - 1], mid = (top + bot) / 2;
+    const enter = top - vh / 2, prev = k[k.length - 1], r = Math.min(RAMP * vh, (bot - top) / 4);
     if (prev && prev[0] >= enter) prev[0] = (prev[0] + enter) / 2; // deux actes collés : une seule jonction à i - 0,5
     else k.push([enter, i - 0.5]);
-    k.push([mid - hold, i], [mid + hold, i], [bot + vh / 2, i + 0.5]);
+    k.push([top + r, i], [bot - r, i], [bot + vh / 2, i + 0.5]);
   });
   return k;
 }
@@ -46,8 +47,31 @@ function fAt(k: Knot[], y: number) {
 // auto-vérification : deux actes collés de deux écrans → jonction unique à 0,5, plan tenu autour de chaque centre
 {
   const k = knotsFor([[0, 200], [200, 400]], 100);
-  console.assert(fAt(k, 200) === 0.5 && fAt(k, 85) === 0 && fAt(k, 115) === 0 && fAt(k, 160) === 0.25 && fAt(k, 300) === 1 && fAt(k, -50) === 0,
+  console.assert(fAt(k, 200) === 0.5 && fAt(k, 55) === 0 && fAt(k, 145) === 0 && fAt(k, 175) === 0.25 && fAt(k, 300) === 1 && fAt(k, -50) === 0,
     "PageStory3D : jonction et plans tenus des actes");
+}
+
+/**
+ * Transitions entre la scène et le contenu : une section arrive comme un feuillet (côtés rentrés, coins hauts arrondis, liseré doré en tête)
+ * qui s'élargit jusqu'à couvrir l'écran ; devant un acte, elle repart de même par le bas. Le clip n'existe que pendant la transition.
+ */
+function sheetTransitions() {
+  const secs = [...document.querySelectorAll<HTMLElement>("main > section:not([data-act])")];
+  const isAct = (el: Element | null) => !!el?.hasAttribute("data-act");
+  const sts = secs.flatMap((sec) => {
+    const e = { i: 0, o: 0 };
+    const paint = () => {
+      const k = Math.max(e.i, e.o), px = (v: number) => `${(v * 40).toFixed(1)}px`;
+      sec.style.clipPath = k > 0.002 ? `inset(0 min(${(k * 3).toFixed(2)}vw, ${px(k)}) round ${px(e.i)} ${px(e.i)} ${px(e.o)} ${px(e.o)})` : "";
+      sec.style.setProperty("--ki", e.i.toFixed(3));
+      sec.style.setProperty("--ko", e.o.toFixed(3));
+    };
+    const out: ScrollTrigger[] = [];
+    if (sec.previousElementSibling) out.push(ScrollTrigger.create({ trigger: sec, start: "top bottom", end: "top top", onUpdate: (s) => { e.i = 1 - s.progress; paint(); } }));
+    if (isAct(sec.nextElementSibling)) out.push(ScrollTrigger.create({ trigger: sec, start: "bottom bottom", end: "bottom top", onUpdate: (s) => { e.o = s.progress; paint(); } }));
+    return out;
+  });
+  return () => { sts.forEach((s) => s.kill()); secs.forEach((s) => { s.style.clipPath = ""; s.style.removeProperty("--ki"); s.style.removeProperty("--ko"); }); };
 }
 
 function Driver({ drive, knots }: { drive: MutableRefObject<Drive>; knots: MutableRefObject<Knot[]> }) {
@@ -60,7 +84,7 @@ function LoadBar() {
   if (!active && progress >= 100) return null;
   return (
     <div className="wn-load" role="status" aria-live="polite">
-      <span>Chargement du chantier… {Math.round(progress)}%</span>
+      <span>Chargement de la scène… {Math.round(progress)}%</span>
       <i style={{ transform: `scaleX(${progress / 100})` }} />
     </div>
   );
@@ -84,19 +108,23 @@ export default function PageStory3D() {
   const knots = useRef<Knot[]>([]);
   const pct = useRef<HTMLSpanElement>(null);
   const fill = useRef<HTMLElement>(null);
-  const flash = useRef<HTMLDivElement>(null);
   const ui = useRef<HTMLDivElement>(null);
   const shownPct = useRef(-1);
   const sound = useAmbient();
   const on = !reduced && !broken;
 
+  // pas de 3D : le préchargeur n'attend pas la scène
+  useEffect(() => { if (!on) { intro.ready = true; dispatchEvent(new Event("story:ready")); } }, [on]);
+
   useEffect(() => {
     if (!on) return;
-    const blocks = [...document.querySelectorAll<HTMLElement>(".sa")];
+    const blocks = [...document.querySelectorAll<HTMLElement>("[data-act]")];
     if (!blocks.length) return;
+    console.assert(blocks.every((b, k) => Number(b.dataset.act) === k), "PageStory3D : data-act doit suivre l'ordre de STAGES");
     const html = document.documentElement;
     html.classList.add("ps-3d");
-    ScrollTrigger.refresh(); // les actes passent à 180vh : tous les déclencheurs de la page en dessous se décalent
+    ScrollTrigger.refresh(); // les actes s'allongent (250vh) : tous les déclencheurs de la page en dessous se décalent
+    const sheets = sheetTransitions();
     // HUD : seulement quand la scène occupe toute la zone où il est dessiné, sinon il recouvre le hero ou une section
     const spans: [number, number][] = [];
     let zone = innerHeight * 0.45; // haut de la zone du HUD (px depuis le haut de l'écran)
@@ -104,7 +132,8 @@ export default function PageStory3D() {
     const remeasure = () => {
       knots.current = measure(blocks);
       spans.length = 0;
-      for (const el of blocks) { // actes collés (07-08, 09-10) = une seule bande
+      for (const el of blocks) { // actes collés = une seule bande ; pas de HUD sur la liste des projets
+        if (!el.classList.contains("sa")) continue;
         const r = el.getBoundingClientRect(), t = r.top + scrollY, B = r.bottom + scrollY, p = spans[spans.length - 1];
         if (p && t - p[1] < 2) p[1] = B; else spans.push([t, B]);
       }
@@ -127,7 +156,7 @@ export default function PageStory3D() {
     };
     const ios = [watch(setLive, "0px")];
     remeasure();
-    return () => { ro.disconnect(); removeEventListener("resize", remeasure); removeEventListener("scroll", check); ios.forEach((io) => io.disconnect()); html.classList.remove("ps-3d"); ScrollTrigger.refresh(); };
+    return () => { ro.disconnect(); removeEventListener("resize", remeasure); removeEventListener("scroll", check); ios.forEach((io) => io.disconnect()); sheets(); html.classList.remove("ps-3d"); ScrollTrigger.refresh(); };
   }, [on]);
 
   // HUD : écrit directement dans le DOM (pas de re-render React à chaque image)
@@ -136,7 +165,6 @@ export default function PageStory3D() {
     if (v !== shownPct.current && pct.current) { shownPct.current = v; pct.current.textContent = String(v).padStart(3, "0"); }
     if (fill.current) fill.current.style.transform = `scaleX(${o})`;
   }, []);
-  const onFlash = useCallback((a: number) => { if (flash.current) flash.current.style.opacity = String(a); }, []);
   const degrade = useCallback(() => setTier((t) => (t === "high" ? "mid" : "low")), []);
   const fail = useCallback(() => setBroken(true), []);
 
@@ -148,21 +176,21 @@ export default function PageStory3D() {
         <Guard onError={fail}>
           <Canvas
             shadows={tier !== "low" && "percentage"} dpr={tier === "low" ? [1, 1] : [1, 1.5]} frameloop={live ? "always" : "never"}
-            camera={{ fov: 34, near: 0.5, far: 1500, position: [0, 230, 120] }}
+            camera={{ fov: 30, near: 0.05, far: 40, position: [0, 0.6, 2.75] }}
             gl={{ antialias: tier === "low", powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
           >
             <PerformanceMonitor onDecline={degrade} flipflops={2} />
             <Driver drive={drive} knots={knots} />
             <Suspense fallback={null}>
-              <BuildScene tier={tier} drive={drive} onAct={setAct} onProgress={onProgress} onFlash={onFlash} />
+              <BustScene tier={tier} drive={drive} onAct={setAct} onProgress={onProgress} />
             </Suspense>
             {tier !== "low" && <Post tier={tier} />}
           </Canvas>
         </Guard>
-        <div className="ps-flash" ref={flash} />
       </div>
 
-      <div ref={ui} className={`ps-ui${hud && live ? " on" : ""}`}>
+      {/* le hero (acte 00) a son propre texte : le HUD n'apparaît qu'à partir de l'acte 01 */}
+      <div ref={ui} className={`ps-ui${hud && live && act > 0 ? " on" : ""}`}>
         <LoadBar />
         <div className="wn-hud" aria-hidden>
           <div className="wn-hud-pct"><span ref={pct}>000</span><small>%</small></div>
@@ -171,7 +199,7 @@ export default function PageStory3D() {
         </div>
         <nav className="wn-chap" aria-label="Actes du récit">
           {STAGES.map((s, i) => (
-            <a key={s.n} href={`#acte-${s.n}`} className={act === i ? "on" : ""} aria-current={act === i ? "step" : undefined}>
+            <a key={s.n} href={`#${s.id ?? `acte-${s.n}`}`} className={act === i ? "on" : ""} aria-current={act === i ? "step" : undefined}>
               <b>{s.n}</b><span>{s.label}</span>
             </a>
           ))}

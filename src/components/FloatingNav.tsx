@@ -9,7 +9,7 @@ const LINKS = [
 
 /** Navigation flottante : apparaît après le hero, met en avant la section visible (aria-current + pastille glissante). */
 export default function FloatingNav() {
-  const offset = useCallback(() => (document.querySelector<HTMLElement>(".ah-hero")?.offsetHeight ?? 700) - 80, []);
+  const offset = useCallback(() => (document.querySelector<HTMLElement>(".hero")?.offsetHeight ?? 700) - 80, []);
   const visible = useScrolledPast(offset);
   const [active, setActive] = useState<string>("");
   const list = useRef<HTMLDivElement>(null);

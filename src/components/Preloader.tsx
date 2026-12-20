@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
+import { intro } from "./bust/acts";
 
 const STAGES = [
-  { at: 0, label: "INIT", tip: "Préparation de l'expérience" },
-  { at: 12, label: "LOAD", tip: "Chargement des polices" },
-  { at: 28, label: "DESIGN", tip: "Composition du hero" },
-  { at: 48, label: "BUILD", tip: "Assemblage des sections" },
-  { at: 68, label: "MOTION", tip: "Calibrage des animations" },
-  { at: 86, label: "POLISH", tip: "Finitions visuelles" },
-  { at: 98, label: "READY", tip: "Bienvenue" },
+  { at: 0, label: "INIT", tip: "Préparation de la scène" },
+  { at: 14, label: "MODÈLE", tip: "Chargement du buste" },
+  { at: 34, label: "LUMIÈRE", tip: "Réglage du projecteur" },
+  { at: 56, label: "MATIÈRE", tip: "Plâtre, or et points" },
+  { at: 76, label: "MOTION", tip: "Calibrage des animations" },
+  { at: 90, label: "FOCUS", tip: "Mise au point" },
+  { at: 100, label: "PRÊT", tip: "Bienvenue" },
 ] as const;
 
 function stageFor(n: number): (typeof STAGES)[number] {
@@ -16,6 +17,10 @@ function stageFor(n: number): (typeof STAGES)[number] {
   return s;
 }
 
+/**
+ * Compteur de 2,4 s minimum ; il se bloque à 92 % tant que la scène 3D n'a pas signalé « story:ready » (10 s au plus),
+ * puis se retire et lance l'intro du buste (intro.go).
+ */
 export default function Preloader({ onDone }: { onDone: () => void }) {
   const [n, setN] = useState(0);
   const [out, setOut] = useState(false);
@@ -23,31 +28,26 @@ export default function Preloader({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      intro.go = true;
       onDone();
       setOut(true);
       return;
     }
+    let ready = intro.ready, raf = 0, timer = 0;
+    const onReady = () => { ready = true; };
+    addEventListener("story:ready", onReady);
+    const giveUp = window.setTimeout(onReady, 10000); // réseau lent : la page n'attend pas la 3D indéfiniment
     const t0 = performance.now();
-    const dur = 3200;
-    let raf = 0;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - t0) / dur);
-      // ease-out cubic, with a soft dwell near the end
-      const eased = 1 - Math.pow(1 - p, 2.6);
-      const val = Math.round(eased * 100);
+      const p = Math.min(1, (t - t0) / 2400);
+      const val = Math.round(Math.min(1 - Math.pow(1 - p, 2.6), ready ? 1 : 0.92) * 100);
       setN(val);
-      if (p < 1) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        setHold(true);
-        setTimeout(() => {
-          setOut(true);
-          onDone();
-        }, 420);
-      }
+      if (val < 100) { raf = requestAnimationFrame(tick); return; }
+      setHold(true);
+      timer = window.setTimeout(() => { setOut(true); intro.go = true; onDone(); }, 380);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); clearTimeout(timer); clearTimeout(giveUp); removeEventListener("story:ready", onReady); };
   }, [onDone]);
 
   const stage = stageFor(n);

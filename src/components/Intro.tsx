@@ -1,11 +1,10 @@
 import { platforms, GITHUB } from "../data";
 import ScrollWords from "./ScrollWords";
-import { AsciiField, Stagger } from "../motion";
+import { Stagger } from "../motion";
 
 export default function Intro() {
   return (
     <section className="intro" style={{ position: "relative" }}>
-      <AsciiField />
       <div className="wrap" style={{ position: "relative" }}>
         <ScrollWords text="Un problème est une chance de faire de son mieux. Je m'assure que votre projet y arrive." />
         <Stagger className="intro-cols">
