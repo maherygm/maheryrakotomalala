@@ -7,6 +7,7 @@ const LINKS = [
   { id: "services", label: "Services" },
   { id: "about", label: "À propos" },
 ] as const;
+const STORY = "[data-act]:not(#works)";
 
 /**
  * Navigation flottante : apparaît après le hero. Dans un acte du récit, le chapitre en cours remplace les liens et ouvre le sommaire ;
@@ -23,20 +24,20 @@ export default function FloatingNav() {
   const list = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
 
-  // Section courante : celle qui traverse la ligne médiane de l'écran ; les actes du récit sont les .sa
+  // Section courante : celle qui traverse la ligne médiane de l'écran ; les actes sont les [data-act], sauf les projets (qui ont leur lien)
   useEffect(() => {
     const ids = [...LINKS.map(l => l.id), "contact"];
     const els = ids.map(id => document.getElementById(id)).filter(Boolean) as HTMLElement[];
     const io = new IntersectionObserver(
       (entries) => entries.forEach(e => {
         const el = e.target as HTMLElement;
-        if (!el.classList.contains("sa")) { if (e.isIntersecting) setActive(el.id); return; }
+        if (!el.matches(STORY)) { setActive(a => e.isIntersecting ? el.id : a === el.id ? "" : a); return; }
         const n = Number(el.dataset.act);
         setAct(a => e.isIntersecting ? { i: n, on: true } : a.i === n && a.on ? { i: n, on: false } : a);
       }),
       { rootMargin: "-45% 0px -50% 0px" }
     );
-    [...els, ...document.querySelectorAll(".sa")].forEach(el => io.observe(el));
+    [...els, ...document.querySelectorAll(STORY)].forEach(el => io.observe(el));
     const onScroll = () => {
       if (scrollY < offset()) setActive("");
       const max = document.documentElement.scrollHeight - innerHeight; // écrit dans le DOM : pas de re-render à chaque scroll

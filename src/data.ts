@@ -45,6 +45,7 @@ export const projects: Project[] = [
 export const platforms: [string, number][] = [
   ["JavaScript", 16], ["TypeScript", 8], ["Java", 3], ["PHP", 3], ["Python", 2], ["HTML / CSS", 8],
 ];
+export const REPOS = platforms.reduce((sum, [, n]) => sum + n, 0);
 
 export const services = [
   { title: "Front-end", text: "Des interfaces React, TypeScript et Angular propres, rapides et responsives." },
@@ -54,24 +55,47 @@ export const services = [
   { title: "IA & Back-end", text: "Agents IA, RAG et LLM (LangChain, Groq), avec API Node, NestJS ou Spring Boot." },
 ];
 
+/** La méthode, de l'alpha à l'oméga ; say : ce que fait le sculpteur pendant cette étape (scène 3D de l'acte Méthode). */
 export const steps = [
-  { cls: "b2-1 ph", pose: "welcome", title: "Découverte", text: "Comprendre le problème, le public et les contraintes avant d'écrire une ligne." },
-  { cls: "b2-2 dk", pose: "thinking", title: "Structure", text: "Parcours, maquettes et architecture validés avant le développement." },
-  { cls: "b2-3 wh", pose: "presenting", title: "Design", text: "Système visuel, composants et prototype cliquable." },
-  { cls: "b2-4 ph2", pose: "laptop", title: "Développement", text: "Construction, tests sur tous les écrans, puis mise en ligne." },
+  { letter: "α", title: "Découverte", say: "Voir la statue dans le bloc.", text: "Comprendre le problème, le public et les contraintes avant d'écrire une ligne." },
+  { letter: "β", title: "Structure", say: "Tracer avant de frapper.", text: "Parcours, maquettes et architecture validés avant le développement." },
+  { letter: "γ", title: "Design", say: "Retirer ce qui est de trop.", text: "Système visuel, composants et prototype cliquable." },
+  { letter: "ω", title: "Développement", say: "Polir, puis dévoiler.", text: "Construction, tests sur tous les écrans, puis mise en ligne." },
 ];
 
-export const cv = [
-  { when: "2025 — 2026", title: "Développeur front-end, Quark Development (remote)", text: "Interface d'une plateforme de prospection commerciale avec IA, applications comptables et financières internes, intégration d'API." },
-  { when: "2023 — 2024", title: "Front-end et UI/UX, SuperNova Team", text: "Interfaces modernes, refonte de l'expérience utilisateur, hackathons (Hack Master, projet classé 2e)." },
-  { when: "2024", title: "Full Stack, Royal Espace Fianarantsoa", text: "Application de gestion de location de salles : réservations, paiements, disponibilités." },
-  { when: "2023", title: "Inspection du Travail, Fianarantsoa", text: "Front-end (novembre), puis développement desktop Java Swing (mai à juillet) en architecture MVC, DAO, Singleton, Observer." },
-  { when: "Formation", title: "", text: "Licence en informatique, Émit Fianarantsoa (2023-2024). Certifications JavaScript et conception Web, freeCodeCamp (2024-2025). Baccalauréat série C (2020)." },
-  { when: "IA", title: "", text: "LLM, IA générative, RAG, agents autonomes, LangChain, LangGraph, Groq, OpenAI, Mistral, Llama, Hugging Face, Ollama, ChromaDB, Pinecone, FAISS." },
-  { when: "Front-end", title: "", text: "React, Angular, Next.js, Redux, Zustand, RxJS, Tailwind CSS, Sass, Zod, Webpack." },
-  { when: "Back-end", title: "", text: "Node.js, Express, NestJS, Spring Boot ; PostgreSQL, MySQL, MSSQL, MongoDB, Firebase." },
-  { when: "DevOps", title: "", text: "Docker, Kubernetes, GitHub Actions, Jenkins, Vercel, Render, Nginx. Tests : Jest, Mocha, Cypress. Méthodes : Scrum, Kanban, Git." },
-  { when: "Langues", title: "", text: "Français, anglais, malagasy." },
+/**
+ * Le CV, raconté comme un conte grec : un chant par étape, dans l'ordre des tableaux peints sur l'amphore (public/models/amphora-*.webp).
+ * tale : le récit (les créatures sont inventées, pas le reste) ; facts : les faits, tels que dans le PDF.
+ */
+export const odyssey = [
+  { song: "Chant premier", title: "Les années d'école",
+    tale: "Sur l'île rouge, il est une ville dont le nom veut dire « là où l'on apprend le bien » : Fianarantsoa. J'y suivis la chouette d'Athéna jusqu'à ma licence d'informatique. Et comme elle ne dort jamais, elle me fit passer deux certifications de plus.",
+    facts: [
+      { when: "2023 – 2024", what: "Licence en informatique, Émit Fianarantsoa", text: "" },
+      { when: "2024 – 2025", what: "Certifications JavaScript et conception web, freeCodeCamp", text: "" },
+      { when: "2020", what: "Baccalauréat série C", text: "" },
+    ] },
+  { song: "Chant deuxième", title: "Les travaux",
+    tale: "Héraclès eut douze travaux ; les miens commencèrent à l'Inspection du Travail. Quatre créatures y gardaient le code Java : MVC, la bête à trois têtes ; Singleton, le cyclope, seul de son espèce ; Observer, Argos aux cent yeux ; et DAO, le passeur, qui mène les données d'une rive à l'autre. Je les apprivoisai toutes.",
+    facts: [{ when: "2023", what: "Inspection du Travail, Fianarantsoa", text: "Front-end (novembre), puis développement desktop Java Swing (mai à juillet) en architecture MVC, DAO, Singleton, Observer." }] },
+  { song: "Chant troisième", title: "Les jeux",
+    tale: "J'embarquai avec l'équipage de SuperNova Team. Nous courions les hackathons, ces marathons où l'on ne court qu'avec les doigts. À Hack Master, notre projet monta sur la deuxième marche du podium. Entre deux courses, je redessinais des interfaces où chacun retrouve son chemin, même sans fil d'Ariane.",
+    facts: [{ when: "2023 – 2024", what: "Front-end et UI/UX, SuperNova Team", text: "Interfaces modernes, refonte de l'expérience utilisateur, hackathons (Hack Master, projet classé 2e)." }] },
+  { song: "Chant quatrième", title: "Le palais",
+    tale: "Le Royal Espace louait ses salles, et à l'entrée un sphinx posait trois énigmes : qui a réservé ? qui a payé ? laquelle est libre ? Je bâtis la réponse, des fondations jusqu'au fronton. Les architectes de mon temps appellent cela full stack.",
+    facts: [{ when: "2024", what: "Full Stack, Royal Espace Fianarantsoa", text: "Application de gestion de location de salles : réservations, paiements, disponibilités." }] },
+  { song: "Chant cinquième", title: "L'oracle",
+    tale: "Ulysse mit dix ans à retrouver son île. Je n'eus pas à quitter la mienne : c'est à distance que je rejoignis Quark Development. J'y donnai un visage à un oracle, une plateforme de prospection nourrie d'IA, puis des outils pour tenir les comptes du royaume. À Delphes aussi, l'oracle avait son serpent. On l'appelait Python.",
+    facts: [{ when: "2025 – 2026", what: "Développeur front-end, Quark Development (remote)", text: "Interface d'une plateforme de prospection commerciale avec IA, applications comptables et financières internes, intégration d'API." }] },
+];
+
+/** Le catalogue des vaisseaux : un vaisseau par métier, un rameur par outil (séparés par « , »). */
+export const fleet = [
+  { ship: "IA", crew: "LLM, IA générative, RAG, agents autonomes, LangChain, LangGraph, Groq, OpenAI, Mistral, Llama, Hugging Face, Ollama, ChromaDB, Pinecone, FAISS" },
+  { ship: "Front-end", crew: "React, Angular, Next.js, Redux, Zustand, RxJS, Tailwind CSS, Sass, Zod, Webpack" },
+  { ship: "Back-end", crew: "Node.js, Express, NestJS, Spring Boot, PostgreSQL, MySQL, MSSQL, MongoDB, Firebase" },
+  { ship: "DevOps", crew: "Docker, Kubernetes, GitHub Actions, Jenkins, Vercel, Render, Nginx, Jest, Mocha, Cypress, Scrum, Kanban, Git" },
+  { ship: "Langues", crew: "français, anglais, malagasy" },
 ];
 
 export const faq = [

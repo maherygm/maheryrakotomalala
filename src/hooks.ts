@@ -28,3 +28,14 @@ export function useScrolledPast(offset: () => number) {
   }, [offset]);
   return past;
 }
+
+/** Écran « haut » (portrait, tablette debout) : même seuil que la scène 3D (BustScene) et que styles.css. */
+export function useTall(): boolean {
+  const [tall, setTall] = useState(() => matchMedia("(max-aspect-ratio:11/10)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(max-aspect-ratio:11/10)"), on = () => setTall(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return tall;
+}

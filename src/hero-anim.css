@@ -26,10 +26,6 @@
   .pre,.pre-mid,.pre-pulse,.pre-stage,.pre-tip,.pre-brand{animation:none!important;transition:none!important}
 }
 
-/* ---------- intro : mots révélés au scroll ---------- */
-.sw span{color:rgba(242,237,228,.16);transition:color .35s var(--eo)}
-.sw span.on{color:var(--ink)}
-
 /* ---------- services : l'aperçu change avec la ligne survolée ---------- */
 .dock .dk{position:absolute;inset:0;opacity:0;transform:scale(1.03);transition:opacity .3s var(--eo),transform .45s var(--eo)}
 .dock .dk.on{opacity:1;transform:none}
@@ -39,26 +35,7 @@
 .ix-r.act h4{color:var(--ink)}
 
 @media(prefers-reduced-motion:reduce){
-  .sw span,.dock .dk{transition:none}
+  .dock .dk{transition:none}
 }
-
-/* ---------- portrait (À propos) ---------- */
-.me-img{position:absolute;inset:auto 0 0 0;width:100%;height:100%;object-fit:cover;object-position:50% 0}
-
-/* ---------- poses du personnage dans les cartes du processus ---------- */
-.b2-pose{position:absolute;right:14px;bottom:0;height:74%;width:auto;max-width:48%;object-fit:contain;object-position:100% 100%;pointer-events:none;
-  opacity:0;transform:translateY(24px);transition:opacity var(--m-dur-reveal) var(--m-ease-out) .25s,transform var(--m-dur-reveal) var(--m-ease-out) .25s}
-.b2.in .b2-pose{opacity:1;transform:none}
-.b2:has(.b2-pose) p{max-width:min(40ch,52%)}
-@media(max-width:900px){
-  .b2-pose{height:42%;max-width:40%;opacity:.9}
-  .b2:has(.b2-pose) p{max-width:min(40ch,70%)}
-  .b2:has(.b2-pose){padding-bottom:28px}
-}
-@media(max-width:480px){
-  .b2-pose{height:36%;max-width:36%}
-  .b2:has(.b2-pose) p{max-width:none;padding-right:0}
-}
-@media(prefers-reduced-motion:reduce){.b2-pose{opacity:1;transform:none;transition:none}}
 
 .faq-av{width:76px;height:76px;border-radius:12px;object-fit:cover;object-position:50% 12%;background:radial-gradient(80% 70% at 50% 25%,#3b2b18,#17120d)}

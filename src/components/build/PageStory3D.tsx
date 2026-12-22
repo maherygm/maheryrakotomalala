@@ -10,7 +10,7 @@ import BustScene from "../bust/BustScene";
 import { LAST, intro, type Drive } from "../bust/acts";
 
 /**
- * Scène 3D fixe derrière toute la page : elle se montre à travers les actes ([data-act] : hero, StoryAct, Projets, blocs transparents)
+ * Scène 3D fixe derrière toute la page : elle se montre à travers les actes ([data-act] : hero, StoryAct, projets, méthode, CV, blocs transparents)
  * et suit le scroll de la page d'un acte à l'autre. Les sections de contenu, opaques, la recouvrent entre deux actes ;
  * elles entrent et sortent comme des feuillets posés sur la scène (coins arrondis, liseré doré), pendant que le buste se défait et se reforme.
  * Garde-fous : mouvement réduit / WebGL absent / .glb manquant → rien ici, les actes restent des bandes de texte.
@@ -32,9 +32,20 @@ function knotsFor(spans: [top: number, bot: number][], vh: number): Knot[] {
   });
   return k;
 }
-function measure(blocks: HTMLElement[]): Knot[] {
-  const y0 = scrollY;
-  return knotsFor(blocks.map((b) => { const r = b.getBoundingClientRect(); return [r.top + y0, r.bottom + y0]; }), innerHeight);
+/** Repères de la page : les nœuds du récit et, pour chaque acte, le haut de chacune de ses étapes ([data-step]) puis son bas. */
+interface Plan { knots: Knot[]; marks: number[][] }
+function measure(blocks: HTMLElement[]): Plan {
+  const top = (e: Element) => e.getBoundingClientRect().top + scrollY, bot = (e: Element) => e.getBoundingClientRect().bottom + scrollY;
+  return {
+    knots: knotsFor(blocks.map((b) => [top(b), bot(b)]), innerHeight),
+    marks: blocks.map((b) => { const s = [...b.querySelectorAll("[data-step]")]; return s.length ? [...s.map(top), bot(s[s.length - 1])] : [top(b), bot(b)]; }),
+  };
+}
+/** Étape en cours et avancement dans cette étape : 1,5 = au milieu de la deuxième. */
+function stepAt(m: number[], y: number) {
+  let k = 0;
+  while (k < m.length - 2 && y >= m[k + 1]) k++;
+  return THREE.MathUtils.clamp(k + (y - m[k]) / Math.max(1, m[k + 1] - m[k]), 0, m.length - 1);
 }
 function fAt(k: Knot[], y: number) {
   if (!k.length) return 0;
@@ -49,6 +60,7 @@ function fAt(k: Knot[], y: number) {
   const k = knotsFor([[0, 200], [200, 400]], 100);
   console.assert(fAt(k, 200) === 0.5 && fAt(k, 55) === 0 && fAt(k, 145) === 0 && fAt(k, 175) === 0.25 && fAt(k, 300) === 1 && fAt(k, -50) === 0,
     "PageStory3D : jonction et plans tenus des actes");
+  console.assert(stepAt([0, 100, 300], 200) === 1.5 && stepAt([0, 100, 300], -9) === 0 && stepAt([0, 100, 300], 999) === 2, "PageStory3D : étapes d'un acte");
 }
 
 /**
@@ -74,8 +86,12 @@ function sheetTransitions() {
   return () => { sts.forEach((s) => s.kill()); secs.forEach((s) => { s.style.clipPath = ""; s.style.removeProperty("--ki"); s.style.removeProperty("--ko"); }); };
 }
 
-function Driver({ drive, knots }: { drive: MutableRefObject<Drive>; knots: MutableRefObject<Knot[]> }) {
-  useFrame(() => { drive.current.f = fAt(knots.current, scrollY + innerHeight / 2); }, -1); // avant la scène et la caméra
+function Driver({ drive, plan }: { drive: MutableRefObject<Drive>; plan: MutableRefObject<Plan> }) {
+  useFrame(() => { // avant la scène et la caméra
+    const y = scrollY + innerHeight / 2, d = drive.current;
+    d.f = fAt(plan.current.knots, y);
+    plan.current.marks.forEach((m, i) => { d.p[i] = stepAt(m, y); });
+  }, -1);
   return null;
 }
 
@@ -104,8 +120,8 @@ export default function PageStory3D() {
   const [live, setLive] = useState(false); // un acte est à l'écran : on rend la scène
   const [hud, setHud] = useState(false);   // la scène occupe toute la zone du HUD : on le montre
   const [act, setAct] = useState(0);
-  const drive = useRef<Drive>({ f: 0 });
-  const knots = useRef<Knot[]>([]);
+  const drive = useRef<Drive>({ f: 0, p: [] });
+  const plan = useRef<Plan>({ knots: [], marks: [] });
   const ui = useRef<HTMLDivElement>(null);
   const sound = useAmbient();
   const on = !reduced && !broken;
@@ -127,10 +143,10 @@ export default function PageStory3D() {
     let zone = innerHeight * 0.45; // haut de la zone du HUD (px depuis le haut de l'écran)
     const check = () => { const a = scrollY + zone, b = scrollY + innerHeight; setHud(spans.some(([t, B]) => t <= a && B >= b)); };
     const remeasure = () => {
-      knots.current = measure(blocks);
+      plan.current = measure(blocks);
       spans.length = 0;
       for (const el of blocks) { // actes collés = une seule bande ; pas de HUD sur la liste des projets
-        if (!el.classList.contains("sa")) continue;
+        if (el.id === "works") continue;
         const r = el.getBoundingClientRect(), t = r.top + scrollY, B = r.bottom + scrollY, p = spans[spans.length - 1];
         if (p && t - p[1] < 2) p[1] = B; else spans.push([t, B]);
       }
@@ -170,7 +186,7 @@ export default function PageStory3D() {
             gl={{ antialias: tier === "low", powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
           >
             <PerformanceMonitor onDecline={degrade} flipflops={2} />
-            <Driver drive={drive} knots={knots} />
+            <Driver drive={drive} plan={plan} />
             <Suspense fallback={null}>
               <BustScene tier={tier} drive={drive} onAct={setAct} />
             </Suspense>

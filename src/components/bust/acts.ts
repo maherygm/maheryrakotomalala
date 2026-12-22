@@ -1,6 +1,7 @@
 /**
- * « L'anatomie d'un développeur » : un récit en 8 actes autour d'un seul objet, mon buste sculpté (public/models/bust.glb).
- * L'acte 00 est le hero, l'acte 03 la section Projets ; les autres sont des blocs transparents (StoryAct) glissés entre les sections.
+ * « L'anatomie d'un développeur » : un récit en 10 actes autour d'un seul objet, mon buste sculpté (public/models/bust.glb).
+ * L'acte 00 est le hero, 03 les projets, 06 la méthode (le buste sort d'un bloc de marbre), 08 le CV (il devient une amphore) ;
+ * les autres sont des blocs transparents (StoryAct) glissés entre les sections.
  * La scène 3D, fixe derrière la page, interpole caméra, matière et lumière d'un acte au suivant (voir BustScene).
  */
 export const MODEL = "/models/bust.glb";
@@ -48,20 +49,35 @@ export const STAGES: Act[] = [
     text: "Interface, API, base de données, modèles d'IA, déploiement : en full stack, chaque pièce a son rôle. Je les dessine, je les assemble, et je sais où chacune se branche.",
     cam: [[1.2, 1.35, 2.1], [0, 0.48, 0]], fov: 36, solid: 0.78, lines: 0, gold: 0, points: 1, scatter: 1, spin: 0.9,
     bg: "#060607", key: "#ffd9a0", rim: "#9fb4ff" },
-  { n: "06", label: "Finition", tag: "Qualité", title: "Poli jusqu'au|dernier détail.", side: "left",
+  // la section Méthode (Process) : le bloc est posé au sol, sous une lumière plus frontale ; chaque étape a sa rotation (BustScene)
+  { n: "06", label: "Méthode", tag: "Quatre étapes", title: "Du premier échange|à la mise en ligne.", side: "left", id: "methode",
+    text: "Une méthode simple en quatre étapes, avec des points de validation réguliers.",
+    cam: [[0, 0.62, 3.25], [0, 0.2, 0]], fov: 30, solid: 1, lines: 0, gold: 0, points: 0, scatter: 0, spin: -0.5,
+    bg: "#0a0908", key: "#ffe6c8", rim: "#ffb35c" },
+  { n: "07", label: "Finition", tag: "Qualité", title: "Poli jusqu'au|dernier détail.", side: "left",
     text: "Tests, performance, accessibilité, animations : tout se joue dans les derniers pourcents. Je livre des interfaces finies, pas des maquettes qui marchent à peu près.",
     cam: [[-0.85, 0.32, 1.55], [0, 0.62, 0]], fov: 30, solid: 1, lines: 0, gold: 1, points: 0, scatter: 0, spin: -0.3,
     bg: "#0c0906", key: "#ffd6a0", rim: "#ff9f4a" },
-  { n: "07", label: "À vous", tag: "Épilogue", title: "La suite|s'écrit à deux.", side: "left",
+  // la section CV (Resume) : l'amphore qui raconte le parcours ; elle tourne d'un tableau par chant (BustScene)
+  { n: "08", label: "Mon CV", tag: "Parcours", title: "L'Odyssée|de Mahery.", side: "left", id: "resume",
+    text: "Mon CV, raconté comme un conte grec. Tout y est vrai, sauf les monstres.",
+    cam: [[0, 0.74, 2.75], [0, 0.5, 0]], fov: 30, solid: 1, lines: 0, gold: 0, points: 0, scatter: 0, spin: -0.52,
+    bg: "#0a0706", key: "#ffe0b8", rim: "#ff9f5a" },
+  { n: "09", label: "À vous", tag: "Épilogue", title: "La suite|s'écrit à deux.", side: "left",
     text: "Le prochain chapitre peut être le vôtre. Racontez-moi ce que vous voulez construire : je reviens vers vous avec un plan clair et une proposition.",
-    cam: [[0, 0.95, 3.6], [0, 0.52, 0]], fov: 32, solid: 1, lines: 0, gold: 1, points: 0.85, scatter: 1, spin: 0,
+    cam: [[0, 0.95, 3.6], [0, 0.52, 0]], fov: 32, solid: 1, lines: 0, gold: 1, points: 0.85, scatter: 1, spin: -2 * Math.PI, // le vase a presque fait un tour : il le finit
     bg: "#050506", key: "#ffe2bf", rim: "#ffb35c" },
 ];
 
 export const LAST = STAGES.length - 1;
+/** Les deux actes découpés en étapes : la méthode et le CV. */
+export const CARVE = 6, VASE = 8;
 
-/** Position du récit partagée entre la page (qui l'écrit) et la scène (qui la lit) : f ∈ [0, LAST]. */
-export interface Drive { f: number }
+/**
+ * Position du récit partagée entre la page (qui l'écrit) et la scène (qui la lit) : f ∈ [0, LAST] ;
+ * p[i] : avancement dans l'acte i, une unité par étape ([data-step]), ou de 0 à 1 s'il n'en a pas.
+ */
+export interface Drive { f: number; p: number[] }
 
 /** Lien préchargeur ↔ scène : ready = buste chargé (événement « story:ready ») ; go = le préchargeur s'est retiré, l'intro peut jouer. */
 export const intro = { ready: false, go: false };
