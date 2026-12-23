@@ -4,15 +4,14 @@
   "description": "Portfolio de Mahery Rakotomalala, développeur front-end, full stack et IA à Madagascar. React, TypeScript, agents IA.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f2ee",
-  "theme_color": "#e98a33",
+  "background_color": "#14100f",
+  "theme_color": "#14100f",
   "lang": "fr",
   "icons": [
     {
-      "src": "/avatar.webp",
-      "sizes": "512x512",
-      "type": "image/webp",
-      "purpose": "any maskable"
+      "src": "/rome/sceau.webp",
+      "sizes": "440x440",
+      "type": "image/webp"
     }
   ]
 }

@@ -15,7 +15,7 @@ import StoryAct from "./components/build/StoryAct";
 const PageStory3D = lazy(() => import("./components/build/PageStory3D"));
 import { usePageTransition, useSmoothScroll } from "./motion";
 
-/** Actes portés par une section : hero 00, projets 03, méthode 06, CV 08 ; chaque autre acte introduit ce qui le suit (regard → intro, points → services…). */
+/** Les dix livres : quatre sont portés par une section (hero, travaux, méthode, CV) ; les autres (StoryAct) introduisent ce qui les suit (Janus → le seuil, la Sibylle → les métiers…). */
 export default function App() {
   const [ready, setReady] = useState(false);
   useSmoothScroll();

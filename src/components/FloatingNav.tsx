@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useScrolledPast } from "../hooks";
+import { roman } from "../roman";
 import { STAGES } from "./bust/acts";
 
 const LINKS = [
@@ -10,7 +11,7 @@ const LINKS = [
 const STORY = "[data-act]:not(#works)";
 
 /**
- * Navigation flottante : apparaît après le hero. Dans un acte du récit, le chapitre en cours remplace les liens et ouvre le sommaire ;
+ * Navigation flottante : apparaît après le hero. Dans un livre du récit, son titre remplace les liens et ouvre le sommaire ;
  * dans les sections de contenu, les liens reviennent (aria-current + pastille glissante). Un trait doré, le long du bas, suit la progression dans la page.
  */
 export default function FloatingNav() {
@@ -69,7 +70,7 @@ export default function FloatingNav() {
   return (
     <nav ref={nav} className={`nav${visible ? " show" : ""}${act.on ? " story" : ""}`} aria-label="Navigation principale">
       <a className="nav-brand" href="#" aria-label="Retour en haut de page">
-        <img src="/avatar.webp" alt="" width={36} height={36} decoding="async" />
+        <img src="/rome/sceau.webp" alt="" width={44} height={44} decoding="async" />
       </a>
       <div className="nav-mid">
         <div className="nav-links" ref={list}>
@@ -79,19 +80,18 @@ export default function FloatingNav() {
           ))}
         </div>
         <button ref={btn} type="button" className="nav-act" aria-expanded={open} aria-controls="nav-som" onClick={() => setOpen(o => !o)}>
-          <span className="nav-act-t" key={S.n}><span className="vh">Chapitre </span><b>{S.n}</b> {S.label}</span>
+          <span className="nav-act-t" key={S.n}><span className="vh">Livre {act.i + 1}, </span><b aria-hidden="true">{roman(act.i + 1)}</b>{S.label}</span>
           <small>Sommaire</small>
           <i aria-hidden="true" />
         </button>
       </div>
       <a className="nav-cta" href="#contact" aria-current={active === "contact" ? "location" : undefined}>
         <span className="long">Démarrer un projet</span><span className="short">Contact</span>
-        <b aria-hidden="true">→</b>
       </a>
       <ol id="nav-som" className="nav-som" hidden={!open} onClick={(e) => { if ((e.target as Element).closest("a")) setOpen(false); }}>
         {STAGES.map((s, i) => (
           <li key={s.n}>
-            <a href={`#${s.id ?? `acte-${s.n}`}`} aria-current={act.on && act.i === i ? "location" : undefined}><b>{s.n}</b>{s.label}</a>
+            <a href={`#${s.id ?? `acte-${s.n}`}`} aria-current={act.on && act.i === i ? "location" : undefined}><b>{roman(i + 1)}</b>{s.label}</a>
           </li>
         ))}
       </ol>

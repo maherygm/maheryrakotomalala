@@ -1,18 +1,17 @@
 import { Component, Suspense, useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { PerformanceMonitor, useProgress } from "@react-three/drei";
+import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { ScrollTrigger, useReducedMotion } from "../../motion";
 import Post from "../world/Post";
 import { useAmbient } from "../world/useAmbient";
-import { detectTier, type Tier } from "../world/world";
+import { detectTier, probeGpu, type Tier } from "../world/world";
 import BustScene from "../bust/BustScene";
 import { LAST, intro, type Drive } from "../bust/acts";
 
 /**
  * Scène 3D fixe derrière toute la page : elle se montre à travers les actes ([data-act] : hero, StoryAct, projets, méthode, CV, blocs transparents)
- * et suit le scroll de la page d'un acte à l'autre. Les sections de contenu, opaques, la recouvrent entre deux actes ;
- * elles entrent et sortent comme des feuillets posés sur la scène (coins arrondis, liseré doré), pendant que le buste se défait et se reforme.
+ * et suit le scroll de la page d'un acte à l'autre. Les sections de contenu (.feuille), opaques et coiffées d'une corniche, la recouvrent entre deux actes.
  * Garde-fous : mouvement réduit / WebGL absent / .glb manquant → rien ici, les actes restent des bandes de texte.
  */
 
@@ -63,29 +62,6 @@ function fAt(k: Knot[], y: number) {
   console.assert(stepAt([0, 100, 300], 200) === 1.5 && stepAt([0, 100, 300], -9) === 0 && stepAt([0, 100, 300], 999) === 2, "PageStory3D : étapes d'un acte");
 }
 
-/**
- * Transitions entre la scène et le contenu : une section arrive comme un feuillet (côtés rentrés, coins hauts arrondis, liseré doré en tête)
- * qui s'élargit jusqu'à couvrir l'écran ; devant un acte, elle repart de même par le bas. Le clip n'existe que pendant la transition.
- */
-function sheetTransitions() {
-  const secs = [...document.querySelectorAll<HTMLElement>("main > section:not([data-act])")];
-  const isAct = (el: Element | null) => !!el?.hasAttribute("data-act");
-  const sts = secs.flatMap((sec) => {
-    const e = { i: 0, o: 0 };
-    const paint = () => {
-      const k = Math.max(e.i, e.o), px = (v: number) => `${(v * 40).toFixed(1)}px`;
-      sec.style.clipPath = k > 0.002 ? `inset(0 min(${(k * 3).toFixed(2)}vw, ${px(k)}) round ${px(e.i)} ${px(e.i)} ${px(e.o)} ${px(e.o)})` : "";
-      sec.style.setProperty("--ki", e.i.toFixed(3));
-      sec.style.setProperty("--ko", e.o.toFixed(3));
-    };
-    const out: ScrollTrigger[] = [];
-    if (sec.previousElementSibling) out.push(ScrollTrigger.create({ trigger: sec, start: "top bottom", end: "top top", onUpdate: (s) => { e.i = 1 - s.progress; paint(); } }));
-    if (isAct(sec.nextElementSibling)) out.push(ScrollTrigger.create({ trigger: sec, start: "bottom bottom", end: "bottom top", onUpdate: (s) => { e.o = s.progress; paint(); } }));
-    return out;
-  });
-  return () => { sts.forEach((s) => s.kill()); secs.forEach((s) => { s.style.clipPath = ""; s.style.removeProperty("--ki"); s.style.removeProperty("--ko"); }); };
-}
-
 function Driver({ drive, plan }: { drive: MutableRefObject<Drive>; plan: MutableRefObject<Plan> }) {
   useFrame(() => { // avant la scène et la caméra
     const y = scrollY + innerHeight / 2, d = drive.current;
@@ -93,17 +69,6 @@ function Driver({ drive, plan }: { drive: MutableRefObject<Drive>; plan: Mutable
     plan.current.marks.forEach((m, i) => { d.p[i] = stepAt(m, y); });
   }, -1);
   return null;
-}
-
-function LoadBar() {
-  const { progress, active } = useProgress();
-  if (!active && progress >= 100) return null;
-  return (
-    <div className="wn-load" role="status" aria-live="polite">
-      <span>Chargement de la scène… {Math.round(progress)}%</span>
-      <i style={{ transform: `scaleX(${progress / 100})` }} />
-    </div>
-  );
 }
 
 class Guard extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
@@ -115,8 +80,9 @@ class Guard extends Component<{ onError: () => void; children: ReactNode }, { fa
 
 export default function PageStory3D() {
   const reduced = useReducedMotion();
-  const [broken, setBroken] = useState(() => !document.createElement("canvas").getContext("webgl2"));
-  const [tier, setTier] = useState<Tier>(detectTier);
+  const [broken, setBroken] = useState(() => probeGpu() === null);
+  const [tier] = useState<Tier>(detectTier); // fixe : en changer referait toute la scène, au pire moment
+  const [slow, setSlow] = useState(0);       // baisses de régime constatées : d'abord sans anticrénelage ni grain, puis en résolution simple
   const [live, setLive] = useState(false); // un acte est à l'écran : on rend la scène
   const [hud, setHud] = useState(false);   // la scène occupe toute la zone du HUD : on le montre
   const [act, setAct] = useState(0);
@@ -136,8 +102,9 @@ export default function PageStory3D() {
     console.assert(blocks.every((b, k) => Number(b.dataset.act) === k), "PageStory3D : data-act doit suivre l'ordre de STAGES");
     const html = document.documentElement;
     html.classList.add("ps-3d");
+    const up = () => html.classList.add("ps-up"); // scène chargée : l'affiche du hero s'efface (réseau lent : elle tient lieu de scène jusque-là)
+    if (intro.ready) up(); else addEventListener("story:ready", up);
     ScrollTrigger.refresh(); // les actes s'allongent (250vh) : tous les déclencheurs de la page en dessous se décalent
-    const sheets = sheetTransitions();
     // HUD : seulement quand la scène occupe toute la zone où il est dessiné, sinon il recouvre le hero ou une section
     const spans: [number, number][] = [];
     let zone = innerHeight * 0.45; // haut de la zone du HUD (px depuis le haut de l'écran)
@@ -169,10 +136,10 @@ export default function PageStory3D() {
     };
     const ios = [watch(setLive, "0px")];
     remeasure();
-    return () => { ro.disconnect(); removeEventListener("resize", remeasure); removeEventListener("scroll", check); ios.forEach((io) => io.disconnect()); sheets(); html.classList.remove("ps-3d"); ScrollTrigger.refresh(); };
+    return () => { ro.disconnect(); removeEventListener("resize", remeasure); removeEventListener("scroll", check); removeEventListener("story:ready", up); ios.forEach((io) => io.disconnect()); html.classList.remove("ps-3d", "ps-up"); ScrollTrigger.refresh(); };
   }, [on]);
 
-  const degrade = useCallback(() => setTier((t) => (t === "high" ? "mid" : "low")), []);
+  const degrade = useCallback(() => setSlow((n) => n + 1), []);
   const fail = useCallback(() => setBroken(true), []);
 
   if (!on) return null;
@@ -181,8 +148,8 @@ export default function PageStory3D() {
       <div className={`ps-stage${live ? " on" : ""}`} aria-hidden>
         <Guard onError={fail}>
           <Canvas
-            shadows={tier !== "low" && "percentage"} dpr={tier === "low" ? [1, 1] : [1, 1.5]} frameloop={live ? "always" : "never"}
-            camera={{ fov: 30, near: 0.05, far: 40, position: [0, 0.6, 2.75] }}
+            shadows={tier !== "low" && "percentage"} dpr={tier === "low" || slow > (tier === "high" ? 1 : 0) ? 1 : [1, 1.5]} frameloop={live ? "always" : "never"}
+            camera={{ fov: 32, near: 0.05, far: 60, position: [0, 0.5, 4.75] }}
             gl={{ antialias: tier === "low", powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping }}
           >
             <PerformanceMonitor onDecline={degrade} flipflops={2} />
@@ -190,16 +157,15 @@ export default function PageStory3D() {
             <Suspense fallback={null}>
               <BustScene tier={tier} drive={drive} onAct={setAct} />
             </Suspense>
-            {tier !== "low" && <Post tier={tier} />}
+            {tier !== "low" && <Post tier={slow ? "mid" : tier} />}
           </Canvas>
         </Guard>
       </div>
 
       {/* le hero (acte 00) a son propre texte : le HUD n'apparaît qu'à partir de l'acte 01 */}
       <div ref={ui} className={`ps-ui${hud && live && act > 0 ? " on" : ""}`}>
-        <LoadBar />
-        <button type="button" className="wn-snd" onClick={sound.toggle} aria-pressed={sound.on} aria-label={sound.on ? "Couper l'ambiance sonore" : "Activer l'ambiance sonore"}>
-          {sound.on ? "Son · on" : "Son · off"}
+        <button type="button" className={`wn-snd${sound.on ? " on" : ""}`} onClick={sound.toggle}>
+          {sound.on ? "Couper le son" : "Mettre le son"}
         </button>
       </div>
     </>

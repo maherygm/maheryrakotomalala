@@ -1,24 +1,22 @@
-import { LottieIcon } from "../motion";
-import pulse from "../motion/lottie/pulse.json";
-import { CONTACT_HREF, CONTACT_LABEL, FULL_NAME, NAME, projects } from "../data";
+import { FULL_NAME, GITHUB, GITHUB_LABEL, NAME, projects, services } from "../data";
+import { lapis, roman } from "../roman";
 
+const YEAR = new Date().getFullYear();
+const DOORS = [["#works", "Travaux", `${roman(projects.length)} projets`], ["#services", "Services", `${roman(services.length)} métiers`], ["#about", "À propos", "Trois visages"], ["#contact", "Contact", "Une lettre"]] as const;
+
+/** Le temple de l'aube, la nuit venue : au fronton un adieu (« vale », portez-vous bien), sur la frise une dédicace comme au Panthéon, et une porte par section. */
 export default function Footer() {
   return (
     <footer className="ft">
-      <div className="wrap">
-        <div className="ft-grid">
-          <div>
-            <p>Développeur front-end, full stack et IA — Madagascar.</p>
-            <p style={{ marginTop: 14 }}><a href={CONTACT_HREF} target="_blank" rel="noreferrer">{CONTACT_LABEL}</a></p>
-            <p className="mono" style={{ marginTop: 28, color: "rgba(244,242,238,.62)", fontSize: 13 }}><LottieIcon data={pulse} mode="scroll" size={26} scrollTrigger=".ft" />Ouvert aux missions</p>
-          </div>
-          <nav className="ft-links">
-            <a href="#works">Travaux <sup>{projects.length}</sup></a><a href="#services">Services <sup>5</sup></a>
-            <a href="#about">À propos</a><a href="#contact">Contact</a>
-          </nav>
-        </div>
-        <p className="ft-word">{NAME}</p>
-        <div className="ft-bot"><span>© {new Date().getFullYear()} {FULL_NAME}</span><span>Conçu et développé par moi</span></div>
+      <div className="ft-toit"><p><span lang="la">Vale</span><small>Portez-vous bien</small></p></div>
+      <p className="ft-frise" aria-label={`${FULL_NAME} l'a fait en ${YEAR}`}><span aria-hidden>{lapis(FULL_NAME).replace(" ", " · ")} · fecit · {roman(YEAR)}</span></p>
+      <nav className="ft-port" aria-label="Sections">
+        {DOORS.map(([href, label, sub]) => <a key={href} href={href}><b>{label}</b><small>{sub}</small></a>)}
+      </nav>
+      <div className="ft-pas">
+        <span>© {YEAR} {FULL_NAME}</span>
+        <a className="tl" href={GITHUB} target="_blank" rel="noreferrer">{GITHUB_LABEL}</a>
+        <span>Modélisé, écrit et développé par {NAME}</span>
       </div>
     </footer>
   );

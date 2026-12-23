@@ -1,17 +1,48 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer, useGLTF, useTexture } from "@react-three/drei";
+/// <reference types="vite/client" />
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useFrame, useLoader, useThree, type RootState } from "@react-three/fiber";
+import { Environment, Lightformer, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { MeshSurfaceSampler } from "three/examples/jsm/math/MeshSurfaceSampler.js";
 import type { Tier } from "../world/world";
-import { CARVE, DRACO, LAST, MODEL, STAGES, VASE, intro, type Drive } from "./acts";
+import { ARCH, CARVE, COLUMN, DRACO, FRIEZE, LAST, MODEL, STAGES, intro, type Drive, HOLD } from "./acts";
+import { makeArch } from "./arch";
 import { BLOCK, CARVE_MAP, cutAt, makeCarve, type Carve } from "./carve";
-import { BUMP, FORM, NOISE, RELIEF, seg, smooth } from "./kit";
-import { AMPHORA, PAINT, VCAM, VTURN, WHEEL, makeVase, meltAt, type Vase } from "./vase";
+import { COLONNE, climbAt, makeColumn, type Column } from "./column";
+import { WALL_Z, makeSky, makeWall } from "./decor";
+import { FAR_X, FRIEZE_X, METOPES, makeFrieze, type Frieze } from "./frieze";
+import { seg, smooth } from "./kit";
+import { bustMaterial, makeDust, makeLeaves, marble, sampleSurface, shared } from "./matter";
+import { makeStars } from "./stars";
+import { CAMPAGNA, SOL, TEMPLE, makeTemple } from "./temple";
 
-useGLTF.preload(MODEL, DRACO);
+/** Image décodée hors du fil principal (une planche de 2560 × 3200 px figeait la page jusqu'à 0,8 s) ; vieux navigateur : image classique. Jamais retournée : v va vers le bas. */
+class MapLoader extends THREE.Loader<THREE.Texture> {
+  load(url: string, done: (t: THREE.Texture) => void, _?: unknown, fail?: (e: unknown) => void) {
+    const make = (src: ImageBitmap | HTMLImageElement) => { const t = new THREE.Texture(src as HTMLImageElement); t.flipY = false; t.needsUpdate = true; done(t); };
+    new THREE.ImageBitmapLoader(this.manager).setOptions({ premultiplyAlpha: "none" }).load(url, make, undefined, () => new THREE.ImageLoader(this.manager).load(url, make, undefined, fail));
+  }
+}
+useGLTF.preload(MODEL, DRACO); useGLTF.preload(TEMPLE, DRACO); useLoader.preload(MapLoader, [CAMPAGNA, SOL]);
 
-const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp;
+/** Cible d'un pixel, de même nature que celle du post-traitement : three fabrique un programme différent selon l'endroit où l'on dessine. */
+const PIXEL = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+/**
+ * Prépare des objets avant qu'on les voie : leurs matières se compilent hors du fil principal, puis un rendu d'un pixel envoie images et géométries à la carte graphique.
+ * Sans cela, la première apparition de chaque décor figeait la page une à quatre secondes. Un groupe à la fois : le rendu final attendrait les compilations des autres.
+ */
+let turn: Promise<unknown> = Promise.resolve();
+const warm = (objects: THREE.Object3D[], state: RootState, post: boolean) => (turn = turn.then(() => ready(objects, state, post)).catch(() => {})); // carte graphique perdue : la page s'ouvre quand même
+async function ready(objects: THREE.Object3D[], { gl, scene, camera }: RootState, post: boolean) {
+  const aim = <T,>(f: () => T) => { const was = gl.getRenderTarget(); gl.setRenderTarget(post ? PIXEL : null); const r = f(); gl.setRenderTarget(was); return r; };
+  await Promise.all(aim(() => objects.map((o) => gl.compileAsync(o, camera, scene))));
+  if (!post) return; // sans post-traitement, ce rendu irait droit à l'écran
+  const was: [THREE.Object3D, boolean, boolean][] = [], show = (o: THREE.Object3D) => { was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; };
+  for (const o of objects) { o.traverse(show); o.traverseAncestors(show); }
+  aim(() => gl.render(scene, camera));
+  was.reverse().forEach(([o, v, c]) => { o.visible = v; o.frustumCulled = c; }); // à rebours : un parent noté deux fois retrouve son premier état
+}
+
+const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, K0 = new THREE.Vector3();
 /** 1 quand l'acte n est tenu, 0 à ses deux jonctions. */
 const hold = (f: number, n: number) => smooth(Math.max(0, 1 - 2 * Math.abs(f - n)));
 /** Une clé par étape : tenue au début de l'étape, puis glissée vers la suivante à partir de « from ». */
@@ -20,400 +51,283 @@ function track(keys: readonly number[], p: number, from = 0.45) {
   return lerp(keys[i], keys[Math.min(i + 1, keys.length - 1)], smooth(seg(p - i, from, 1)));
 }
 
-/** Points échantillonnés sur la surface du buste, selon le niveau de qualité. */
-const COUNT: Record<Tier, number> = { high: 60000, mid: 34000, low: 16000 };
-const PLASTER = new THREE.Color("#d9d0c3"), GOLD = new THREE.Color("#c8964f");
-const SPOT: [number, number, number] = [0.25, 3.0, 0.62], AIM: [number, number, number] = [0, 0.55, 0];
-/** Atelier (acte Méthode) : la lampe passe devant, le bloc est posé au sol. */
-const LAMP = new THREE.Vector3(1.5, 2.3, 1.95), FLOOR = -0.3;
+/** Grains de poussière et feuilles, selon le niveau de qualité. */
+const DUST: Record<Tier, number> = { high: 42000, mid: 24000, low: 11000 }, LEAVES: Record<Tier, number> = { high: 5200, mid: 3000, low: 1500 };
 /** Rotation du bloc à chaque étape de la méthode : entier, de face, dessin des deux côtés, taille de trois quarts, buste de face. */
 const TURN = [-0.55, -0.1, 0.62, 0.5, -0.12];
-const SHAFT = 3.1; // longueur du faisceau visible (m)
-/** Recul des gros plans quand la fenêtre large devient presque carrée. */
-const aspectFix = (s: { width: number; height: number }) => Math.max(1, s.width / s.height > 1.1 ? (1.62 * s.height) / s.width : 1);
-
-/** Tête sans squelette : les sommets au-dessus du cou tournent autour de PIVOT, d'autant plus qu'ils sont hauts (le cou se tord en douceur). */
-const HEAD = /* glsl */ `
-uniform vec2 uHead;
-const vec3 PIVOT = vec3( 0.0, 0.47, -0.02 );
-mat3 headRot( vec3 p ) {
-  float w = smoothstep( 0.43, 0.56, p.y );
-  float a = uHead.x * w, b = uHead.y * w;
-  float ca = cos( a ), sa = sin( a ), cb = cos( b ), sb = sin( b );
-  return mat3( ca, 0.0, -sa, 0.0, 1.0, 0.0, sa, 0.0, ca ) * mat3( 1.0, 0.0, 0.0, 0.0, cb, sb, 0.0, -sb, cb );
-}`;
-/**
- * Nuage de points : sur la surface (s = 0) ou en orbite sur un anneau incliné autour du buste (s = 1) ; les points partent les uns après les autres.
- * uMorph : la surface passe du buste à l'amphore. uSea : l'amphore se défait, du col au pied, en une mer « couleur de vin » étalée devant la caméra.
- */
-const POINTS_VS = /* glsl */ `${HEAD}
-attribute vec4 aRnd;
-attribute vec3 aPos2, aNor2;
-uniform float uTime, uScatter, uSize, uScale, uPoints, uXray, uMorph, uSea, uYaw, uSpan, uEye;
-varying float vA, vWine;
-void main() {
-  mat3 hR = headRot( position );
-  vec3 p = mix( PIVOT + hR * ( position - PIVOT ), aPos2, uMorph );
-  vec3 n = mix( hR * normal, aNor2, uMorph );
-  float e = clamp( uSea * 2.0 - 1.0 + clamp( p.y / 0.92, 0.0, 1.0 ), 0.0, 1.0 ); e = e * e * ( 3.0 - 2.0 * e );
-  float far = 1.0 / mix( 0.085, 0.8, pow( aRnd.z, 1.35 ) ); // distance à la caméra : dense à l'horizon, clairsemée au premier plan
-  vec3 w = vec3( ( aRnd.w * 2.0 - 1.0 ) * far * uSpan, 0.0, uEye - far );
-  w.y = 0.05 * sin( w.x * 1.9 + w.z * 1.1 + uTime * 0.7 ) + 0.035 * sin( w.z * 2.7 - w.x * 1.3 + uTime * 0.9 ) + 0.014 * sin( w.x * 7.1 + w.z * 5.3 - uTime * 1.5 );
-  float crest = smoothstep( 0.015, 0.085, w.y );
-  w.xz = mat2( cos( uYaw ), sin( uYaw ), -sin( uYaw ), cos( uYaw ) ) * w.xz; // la mer ne tourne pas avec le vase
-  p = mix( p, w, e ) + vec3( 0.0, 0.16 * sin( 3.14159 * e ), 0.0 );
-  float s = clamp( ( uScatter - aRnd.x * 1.25 ) * 4.0, 0.0, 1.0 ); s = s * s * ( 3.0 - 2.0 * s ); // à fond : 60 % des points en orbite, 20 % restent sur le buste
-  float ang = atan( p.z, p.x ) + aRnd.y * 2.0 + uTime * ( 0.1 + 0.16 * aRnd.z );
-  float rad = 0.58 + 0.9 * aRnd.x * aRnd.x;
-  vec3 ring = vec3( cos( ang ) * rad, ( aRnd.w - 0.5 ) * 0.08 + 0.02 * sin( ang * 3.0 + aRnd.z * 6.2832 ), sin( ang ) * rad );
-  ring = vec3( ring.x, 0.52 + ring.y * 0.95 - ring.z * 0.31, ring.y * 0.31 + ring.z * 0.95 ); // anneau incliné de 18°
-  vec3 q = mix( p, ring, s ) + n * ( sin( 3.14159 * s ) * 0.2 + 0.004 * sin( uTime * 2.0 + aRnd.z * 40.0 ) ); // gonfle en vol, respire au repos
-  vec4 mv = modelViewMatrix * vec4( q, 1.0 );
-  gl_Position = projectionMatrix * mv;
-  gl_PointSize = uSize * uScale * ( 0.5 + aRnd.y ) / -mv.z;
-  vA = uPoints * mix( 1.0, 0.55 + 0.45 * sin( uTime * 2.0 + aRnd.w * 40.0 ), s ); // scintille en orbite
-  vA *= mix( 1.0, ( 0.2 + 0.8 * crest ) * smoothstep( 1.25, 2.6, far ), e * ( 1.0 - s ) );
-  vWine = e * ( 1.0 - s ) * ( 1.0 - crest );
-  vA *= mix( 1.0, 1.5 * pow( max( dot( normalize( normalMatrix * n ), vec3( 0.46, 0.34, 0.82 ) ), 0.0 ), 1.6 ), uXray ); // rayons X : éclairé de côté, les traits se lisent
-}`;
-/** Poussière dorée qui monte lentement dans le faisceau du projecteur. */
-const DUST_VS = /* glsl */ `
-attribute vec4 aRnd;
-uniform float uTime, uScale, uAlpha;
-varying float vA;
-void main() {
-  vec3 p = position;
-  p.y = -0.3 + mod( p.y + uTime * ( 0.012 + 0.03 * aRnd.x ), 2.6 );
-  p.x += sin( uTime * 0.3 + aRnd.y * 6.2832 ) * 0.06;
-  p.z += cos( uTime * 0.23 + aRnd.z * 6.2832 ) * 0.06;
-  vec4 mv = modelViewMatrix * vec4( p, 1.0 );
-  gl_Position = projectionMatrix * mv;
-  gl_PointSize = ( 0.003 + 0.006 * aRnd.w ) * uScale / -mv.z;
-  float cone = 1.0 - smoothstep( 0.3, 1.0, length( p.xz ) / ( 0.25 + 0.38 * max( 2.6 - p.y, 0.0 ) ) ); // plus vive dans la lumière
-  vA = uAlpha * ( 0.15 + 0.85 * cone ) * ( 0.45 + 0.55 * sin( uTime * ( 0.8 + 2.0 * aRnd.x ) + aRnd.y * 40.0 ) );
-}`;
-const DOT_FS = /* glsl */ `
-uniform vec3 uColor;
-varying float vA;
-#ifdef SEA
-varying float vWine;
-#endif
-void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float a = vA * ( 1.0 - smoothstep( 0.0, 0.25, dot( c, c ) ) );
-  if ( a < 0.004 ) discard;
-  gl_FragColor = vec4( uColor, a );
-  #ifdef SEA
-  gl_FragColor.rgb = mix( uColor, vec3( 0.95, 0.09, 0.2 ), vWine );
-  #endif
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-/** Faisceau du projecteur : cône ouvert, lumineux au centre de sa silhouette et près de la source. */
-const SHAFT_VS = /* glsl */ `
-uniform float uLen;
-varying float vT, vF;
-void main() {
-  vT = position.z / uLen;
-  vec4 mv = modelViewMatrix * vec4( position, 1.0 );
-  vF = abs( dot( normalize( normalMatrix * normal ), normalize( -mv.xyz ) ) );
-  gl_Position = projectionMatrix * mv;
-}`;
-const SHAFT_FS = /* glsl */ `
-uniform vec3 uColor;
-uniform float uAlpha;
-varying float vT, vF;
-void main() {
-  gl_FragColor = vec4( uColor, uAlpha * pow( vF, 3.0 ) * ( 1.0 - 0.75 * vT ) * smoothstep( 0.0, 0.1, vT ) );
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-
-type U<T> = { value: T };
-interface Shared { uHead: U<THREE.Vector2>; uTime: U<number>; uSolid: U<number>; uLines: U<number>; uGlow: U<THREE.Color>; uRaw: U<number>; uCut: U<number>; uPolish: U<number> }
-
-/**
- * Plâtre ↔ or (couleur, métal, rugosité pilotés depuis useFrame) + trois effets injectés dans le shader standard :
- * tête qui suit le pointeur, matière qui apparaît du pied vers la tête avec un liseré doré, courbes de niveau qui s'allument.
- * Pendant la taille (uRaw = 1) : traces de gradine sur la peau, ligne d'or là où la pierre est touchée (z = uCut), puis polissage qui descend (y = uPolish).
- */
-function bustMaterial(u: Shared) {
-  const m = new THREE.MeshStandardMaterial({ color: PLASTER, roughness: 0.72, metalness: 0 });
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = `${HEAD}\nvarying vec3 vObj;\n` + sh.vertexShader
-      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n\tmat3 hR = headRot( position );\n\tobjectNormal = hR * objectNormal;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n\ttransformed = PIVOT + hR * ( transformed - PIVOT );\n\tvObj = transformed;");
-    sh.fragmentShader = `uniform float uSolid, uLines, uTime, uRaw, uCut, uPolish;\nuniform vec3 uGlow;\nvarying vec3 vObj;\n${NOISE}${BUMP}
-float bRaw = 0.0;
-float gradine( vec3 p ) { // ciseau denté : hachures fines, presque toutes dans la même direction, par coups interrompus
-	float a = 0.5 + 1.1 * bHash( floor( p * 13.0 + 1.6 * bNoise( p * 17.0 ) ) );
-	return bRaw * ( 0.0007 * smoothstep( 0.35, 0.7, bNoise( p * 26.0 ) ) * sin( dot( p.xy + 0.6 * p.z, vec2( cos( a ), sin( a ) ) ) * 460.0 ) + 0.0042 * bNoise( p * 44.0 ) );
-}\n` + sh.fragmentShader
-      .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${FORM("0.92")}
-	bRaw = uRaw * ( 1.0 - smoothstep( -0.02, 0.02, vObj.y - uPolish ) );
-	bEdge += uRaw * ( 0.55 * ( 1.0 - smoothstep( 0.0, 0.0055, abs( vObj.z - uCut ) ) ) + 0.35 * ( 1.0 - smoothstep( 0.0, 0.007, abs( vObj.y - uPolish ) ) ) );`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\n\tdiffuseColor.rgb *= ( 1.0 - 0.9 * uLines ) * ( 1.0 - 0.1 * bRaw );")
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n\troughnessFactor = mix( roughnessFactor, 0.95, bRaw );")
-      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n\tif ( uRaw > 0.0 ) normal = ${RELIEF("gradine")};`)
-      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-	float bH = vObj.y * 95.0;
-	float bIso = 1.0 - clamp( abs( fract( bH - 0.5 ) - 0.5 ) / max( fwidth( bH ), 1e-4 ), 0.0, 1.0 ); // une courbe par centimètre
-	float bScan = exp( -pow( ( vObj.y - mod( uTime * 0.18, 1.4 ) + 0.2 ) * 9.0, 2.0 ) );           // bande de balayage qui monte
-	totalEmissiveRadiance += uGlow * ( bIso * uLines * ( 0.5 + 2.5 * bScan ) + bEdge * 6.0 );`);
-  };
-  return m;
-}
-
-function sampleSurface(geo: THREE.BufferGeometry, n: number) {
-  const sampler = new MeshSurfaceSampler(new THREE.Mesh(geo)).build();
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), rnd = new Float32Array(n * 4);
-  const p = new THREE.Vector3(), q = new THREE.Vector3();
-  for (let i = 0; i < n; i++) {
-    sampler.sample(p, q);
-    p.toArray(pos, i * 3); q.toArray(nor, i * 3);
-    for (let k = 0; k < 4; k++) rnd[i * 4 + k] = Math.random();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-  g.setAttribute("aRnd", new THREE.BufferAttribute(rnd, 4));
-  g.setAttribute("aPos2", g.getAttribute("position")); g.setAttribute("aNor2", g.getAttribute("normal")); // en attendant l'amphore
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 2); // l'orbite déborde du buste
-  return g;
-}
-
-function dustGeometry(n: number) {
-  const pos = new Float32Array(n * 3), rnd = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const r = Math.sqrt(Math.random()) * 1.5, a = Math.random() * Math.PI * 2;
-    pos.set([Math.cos(a) * r, Math.random() * 2.6, Math.sin(a) * r], i * 3);
-    for (let k = 0; k < 4; k++) rnd[i * 4 + k] = Math.random();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("aRnd", new THREE.BufferAttribute(rnd, 4));
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 3);
-  return g;
-}
+/** Décalage des panneaux du mur peint, par livre : un montant passe entre le texte et le buste. */
+const PANEL = [0.55, 0.55, -0.55, -0.55, -0.55, 0.55, 0.55, 0.55, 0.55, 0.55];
 
 interface Props { tier: Tier; drive: MutableRefObject<Drive>; onAct: (i: number) => void }
 
 interface Extra { group: THREE.Object3D; dispose(): void }
-/** Un second objet de la scène (bloc de marbre, amphore), chargé une fois le hero en place : il ne retarde pas l'arrivée sur le site. */
-function Later<T extends Extra>({ api, url, map, make }: { api: MutableRefObject<T | null>; url: string; map: string; make: (g: THREE.BufferGeometry, m: THREE.Texture) => T }) {
-  const { scene } = useGLTF(url, DRACO), tex = useTexture(map), { gl, camera, scene: root } = useThree();
+/** Un décor chargé une fois le hero en place (bloc de marbre) : il ne retarde pas l'arrivée sur le site, et n'est confié à la scène (api) qu'une fois prêt à s'afficher. */
+function Later<T extends Extra>({ api, url, map, make, post }: { api: MutableRefObject<T | null>; url: string; map: string; make: (g: THREE.BufferGeometry, m: THREE.Texture) => T; post: boolean }) {
+  const { scene } = useGLTF(url, DRACO), tex = useLoader(MapLoader, map), get = useThree((s) => s.get);
   const o = useMemo(() => {
     let g: THREE.BufferGeometry | undefined;
     scene.traverse((n) => { if ((n as THREE.Mesh).isMesh) g = (n as THREE.Mesh).geometry; }); // un seul maillage par fichier
     return make(g!, tex);
   }, [scene, tex, make]);
   useEffect(() => {
-    api.current = o;
-    gl.compileAsync(o.group, camera, root).catch(() => {}); // shaders prêts avant d'y arriver : pas d'à-coup au scroll
-    return () => { api.current = null; o.dispose(); };
-  }, [o, api, gl, camera, root]);
-  return <primitive object={o.group} />;
+    let off = false;
+    get().gl.initTexture(tex);
+    warm([o.group], get(), post).then(() => { if (!off) api.current = o; });
+    return () => { off = true; api.current = null; o.dispose(); };
+  }, [o, api, tex, get, post]);
+  return <primitive object={o.group} visible={false} />; // sans « visible », React l'affiche dès la fin du chargement, avant qu'il soit prêt
+}
+
+/** Un décor qui ne charge pas : lui seul manque. Sans ce garde, l'erreur remonte au Guard de la page et toute la 3D disparaît. */
+class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e: unknown) { console.warn("BustScene : objet 3D indisponible", e); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+/** Étagère de marbre qui court le long du mur : le buste, puis le bloc, y sont posés (dessus en y = 0). */
+function shelfGeometry() {
+  const p = [[WALL_Z, 0], [0.47, 0], [0.47, -0.03], [0.455, -0.045], [0.44, -0.05], [0.44, -0.085], [0.42, -0.105], [0.39, -0.115], [0.39, -0.14], [WALL_Z, -0.14]], s = new THREE.Shape(p.map(([z, y]) => new THREE.Vector2(z, y)));
+  const g = new THREE.ExtrudeGeometry(s, { depth: 9, bevelEnabled: false }); g.translate(0, 0, -4.5); g.rotateY(-Math.PI / 2); return g;
 }
 
 /**
- * Le buste sous un projecteur, dans le noir. Chaque acte règle sa matière (plâtre, courbes de niveau, points, orbite, or),
- * sa caméra et sa lumière ; tout est interpolé selon f, la position du récit écrite par la page, en passant par un nuage de poussière.
- * À l'arrivée, les points convergent vers le buste puis le plâtre apparaît (intro jouée une fois, au départ du préchargeur).
+ * Le buste et ses métamorphoses. Chaque livre règle sa matière, son décor (ciel ou mur peint), sa caméra et sa lumière ;
+ * tout est interpolé selon f, la position du récit écrite par la page. Entre deux livres, le marbre se défait en poussière et se reforme.
+ * À l'arrivée, la poussière converge vers le piédestal et le buste apparaît (intro jouée une fois, au départ du préchargeur).
  */
 export default function BustScene({ tier, drive, onAct }: Props) {
-  const gltf = useGLTF(MODEL, DRACO);
-  const bust = useRef<THREE.Group>(null);
-  const spot = useRef<THREE.SpotLight>(null);
-  const rimL = useRef<THREE.DirectionalLight>(null);
-  const bgRef = useRef<THREE.Color>(null);
-  const fogRef = useRef<THREE.Fog>(null);
+  const gltf = useGLTF(MODEL, DRACO), site = useGLTF(TEMPLE, DRACO), [campagna, sol] = useLoader(MapLoader, [CAMPAGNA, SOL]), get = useThree((s) => s.get);
+  const shadows = tier !== "low", post = shadows; // « low » : ni ombres ni post-traitement
+  const bust = useRef<THREE.Group>(null), laurel = useRef<THREE.Mesh>(null), key = useRef<THREE.DirectionalLight>(null), amb = useRef<THREE.HemisphereLight>(null);
+  const rimL = useRef<THREE.DirectionalLight>(null), rimR = useRef<THREE.DirectionalLight>(null), ped = useRef<THREE.Mesh>(null), shelf = useRef<THREE.Mesh>(null);
+  const stage = useRef<THREE.Group>(null), next = useRef<THREE.Group>(null), lamp = useRef<THREE.PointLight>(null); // next : décors des livres suivants
 
-  const geo = useMemo(() => (gltf.scene.getObjectByName("Bust") as THREE.Mesh).geometry, [gltf.scene]);
-  const u = useMemo<Shared>(() => ({ uHead: { value: new THREE.Vector2() }, uTime: { value: 0 }, uSolid: { value: 0 }, uLines: { value: 0 }, uGlow: { value: new THREE.Color("#f0b867").multiplyScalar(1.6) }, uRaw: { value: 0 }, uCut: { value: 9 }, uPolish: { value: 2 } }), []);
-  const mat = useMemo(() => bustMaterial(u), [u]);
-  const points = useMemo(() => {
-    const m = new THREE.ShaderMaterial({
-      defines: { SEA: "" }, vertexShader: POINTS_VS, fragmentShader: DOT_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uHead: u.uHead, uTime: u.uTime, uScatter: { value: 1 }, uSize: { value: 0.0045 }, uScale: { value: 1000 }, uPoints: { value: 1 }, uXray: { value: 0 }, uMorph: { value: 0 }, uSea: { value: 0 }, uYaw: { value: 0 }, uSpan: { value: 1 }, uEye: { value: 2.75 }, uColor: { value: new THREE.Color("#f2c27a").multiplyScalar(1.4) } },
-    });
-    return new THREE.Points(sampleSurface(geo, COUNT[tier]), m);
-  }, [geo, tier, u]);
-  const dust = useMemo(() => new THREE.Points(dustGeometry(tier === "low" ? 250 : 600), new THREE.ShaderMaterial({
-    vertexShader: DUST_VS, fragmentShader: DOT_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: u.uTime, uScale: { value: 1000 }, uAlpha: { value: 0.8 }, uColor: { value: new THREE.Color("#ffd9a0").multiplyScalar(1.3) } },
-  })), [tier, u]);
-  const shaft = useMemo(() => {
-    const g = new THREE.ConeGeometry(0.85, SHAFT, 48, 1, true);
-    g.translate(0, -SHAFT / 2, 0); g.rotateX(-Math.PI / 2); // sommet à l'origine, base vers +z
-    const m = new THREE.ShaderMaterial({
-      vertexShader: SHAFT_VS, fragmentShader: SHAFT_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uLen: { value: SHAFT }, uAlpha: { value: 0.1 }, uColor: { value: new THREE.Color("#ffd9a8") } },
-    });
-    const mesh = new THREE.Mesh(g, m);
-    const holder = new THREE.Group(); holder.position.set(...SPOT); holder.lookAt(new THREE.Vector3(...AIM)); holder.add(mesh);
-    return holder;
+  const [geo, crown] = useMemo(() => ["Bust", "Laurel"].map((n) => {
+    const g = (gltf.scene.getObjectByName(n) as THREE.Mesh).geometry;
+    if (!g.getAttribute("normal")) { // absentes du fichier : 90 Ko de moins à charger
+      g.computeVertexNormals(); const N = g.getAttribute("normal").array;
+      for (let i = 0; i < N.length; i += 3) if (N[i] ** 2 + N[i + 1] ** 2 + N[i + 2] ** 2 < 0.5) N[i + 1] = 1; // normale nulle : un seul pixel NaN, et le halo noircit tout l'écran
+    }
+    return g;
+  }), [gltf.scene]);
+  const u = useMemo(shared, []);
+  const mats = useMemo(() => ({ bust: bustMaterial(u), twin: bustMaterial(u, false, true), laurel: bustMaterial(u, true), crown: bustMaterial(u, true, true), plinth: marble("#ddd4c5"), shelf: marble("#cfc5b6", 0.42) }), [u]);
+  const sample = useMemo(() => sampleSurface(geo, DUST[tier]), [geo, tier]);
+  const dust = useMemo(() => makeDust(sample, u), [sample, u]), leaves = useMemo(() => makeLeaves(sample, LEAVES[tier], u), [sample, tier, u]);
+  const pedGeo = useMemo(() => (site.scene.getObjectByName("Piedestal") as THREE.Mesh).geometry, [site.scene]), shelfGeo = useMemo(shelfGeometry, []);
+  const sky = useMemo(makeSky, []), temple = useMemo(() => makeTemple(site.scene, campagna, sol, sky.uniforms.uLow.value, tier), [site.scene, campagna, sol, sky, tier]);
+  const wall = useMemo(() => makeWall(shadows), [shadows]), arch = useMemo(() => makeArch(shadows), [shadows]), stars = useMemo(makeStars, []);
+  const target = useMemo(() => new THREE.Object3D(), []);
+
+  // couleurs précalculées : rien n'est alloué image par image
+  const cache = useMemo(() => {
+    const col = (g: (a: (typeof STAGES)[number]) => string) => STAGES.map((s) => new THREE.Color(g(s)));
+    const wallOf = (k: 0 | 1 | 2) => STAGES.map((s, n) => new THREE.Color((s.wall ?? STAGES[n + 1]?.wall ?? STAGES[n - 1]?.wall ?? ["#000", "#000", "#000"])[k]));
+    return {
+      sky: [col((a) => a.sky[0]), col((a) => a.sky[1]), col((a) => a.sky[2])], wall: [wallOf(0), wallOf(1), wallOf(2)],
+      key: col((a) => a.key[0]), up: col((a) => a.amb[0]), down: col((a) => a.amb[1]), rl: col((a) => a.rim[0]), rr: col((a) => a.rim[1]), dust: col((a) => a.dust),
+      ledge: STAGES.map((a) => { const h = { h: 0, s: 0, l: 0 }; new THREE.Color(a.wall?.[0] ?? "#fff").getHSL(h); return new THREE.Color(h.l < 0.16 ? "#4b4039" : "#cfc5b6"); }), // étagère : marbre sombre devant les murs sombres
+      P: new THREE.Vector3(), L: new THREE.Vector3(), P2: new THREE.Vector3(), L2: new THREE.Vector3(), D: new THREE.Vector3(),
+    };
   }, []);
-  const target = useMemo(() => { const o = new THREE.Object3D(); o.position.set(...AIM); return o; }, []);
-
-  // couleurs et poses précalculées : rien n'est alloué image par image
-  const cache = useMemo(() => ({
-    pos: STAGES.map((s) => new THREE.Vector3(...s.cam[0])), look: STAGES.map((s) => new THREE.Vector3(...s.cam[1])),
-    bg: STAGES.map((s) => new THREE.Color(s.bg)), key: STAGES.map((s) => new THREE.Color(s.key)), rim: STAGES.map((s) => new THREE.Color(s.rim)),
-    P: new THREE.Vector3(), L: new THREE.Vector3(), D: new THREE.Vector3(), c: new THREE.Color(),
-  }), []);
-  const st = useRef({ act: -1, time: 0, t0: -1, ptr: new THREE.Vector2(), head: new THREE.Vector2(), free: 1, moved: false, late: false });
-  const [late, setLate] = useState(false);
-  const carve = useRef<Carve | null>(null), vase = useRef<Vase | null>(null);
-  const makeBlock = useCallback((g: THREE.BufferGeometry, m: THREE.Texture) => makeCarve(g, m, points.geometry.getAttribute("position") as THREE.BufferAttribute, tier, u.uGlow.value), [points, tier, u]);
-  const makePot = useCallback((g: THREE.BufferGeometry, m: THREE.Texture) => {
-    const s = sampleSurface(g, COUNT[tier]);
-    points.geometry.setAttribute("aPos2", s.getAttribute("position")); points.geometry.setAttribute("aNor2", s.getAttribute("normal"));
-    return makeVase(g, m, tier, u.uGlow.value);
-  }, [points, tier, u]);
+  const st = useRef({ act: -1, time: 0, t0: -1, ptr: new THREE.Vector2(), head: new THREE.Vector2(), free: 1, moved: false, late: 0 });
+  const [late, setLate] = useState(0); // 1 : hero en place, on charge la frise et le bloc ; 2 : à mi-parcours, la colonne
+  const carve = useRef<Carve | null>(null), frieze = useRef<Frieze | null>(null), column = useRef<Column | null>(null);
+  const makeRow = useCallback((_: THREE.BufferGeometry, m: THREE.Texture) => makeFrieze(m, shadows, lamp.current!), [shadows]), makeTrajan = useCallback((_: THREE.BufferGeometry, m: THREE.Texture) => makeColumn(m, shadows), [shadows]);
+  const makeBlock = useCallback((g: THREE.BufferGeometry, m: THREE.Texture) => makeCarve(g, m, dust.geometry.getAttribute("position") as THREE.BufferAttribute, tier, u.uGlow.value), [dust, tier, u]);
 
   useEffect(() => {
     const move = (e: PointerEvent) => { st.current.ptr.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1); st.current.moved = true; };
     addEventListener("pointermove", move, { passive: true });
-    // buste chargé : le préchargeur peut se retirer (deux images plus tard, une fois les shaders compilés)
-    let r = requestAnimationFrame(() => { r = requestAnimationFrame(() => { intro.ready = true; dispatchEvent(new Event("story:ready")); }); });
-    return () => { removeEventListener("pointermove", move); cancelAnimationFrame(r); };
-  }, []);
-  useEffect(() => () => { mat.dispose(); }, [mat]);
-  useEffect(() => () => { points.geometry.dispose(); (points.material as THREE.Material).dispose(); }, [points]);
+    // d'abord le hero, puis le préchargeur peut se retirer (deux images plus tard) ; les décors suivants se préparent pendant qu'on le regarde
+    let off = false;
+    const [body, twin, wreath, crownTwin] = bust.current!.children, frame = () => new Promise(requestAnimationFrame);
+    get().gl.debug.checkShaderErrors = import.meta.env.DEV; // ce contrôle attend la fin de chaque compilation
+    (async () => {
+      await warm([sky.mesh, temple.group, ped.current!, body, wreath, dust], get(), post);
+      if (off) return;
+      stage.current!.visible = true;
+      if (intro.go) st.current.t0 = st.current.time - 3.4; // portes déjà ouvertes : l'affiche montre ce plan, la scène prend sa place sans rejouer l'arrivée
+      await frame(); await frame();
+      intro.ready = true; dispatchEvent(new Event("story:ready"));
+      await warm([next.current!, twin, crownTwin, leaves], get(), post);
+      if (!off) next.current!.visible = true;
+    })();
+    return () => { off = true; removeEventListener("pointermove", move); };
+  }, [get, post, sky, temple, dust, leaves]);
+  useEffect(() => () => { Object.values(mats).forEach((m) => m.dispose()); }, [mats]);
   useEffect(() => () => { dust.geometry.dispose(); (dust.material as THREE.Material).dispose(); }, [dust]);
-  useEffect(() => () => { const m = shaft.children[0] as THREE.Mesh; m.geometry.dispose(); (m.material as THREE.Material).dispose(); }, [shaft]);
+  useEffect(() => () => { leaves.geometry.dispose(); (leaves.material as THREE.Material).dispose(); }, [leaves]);
+  useEffect(() => () => temple.dispose(), [temple]);
+  useEffect(() => () => { for (const m of [sky.mesh, wall.mesh]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } arch.dispose(); stars.dispose(); shelfGeo.dispose(); }, [sky, wall, arch, stars, shelfGeo]);
 
   useFrame((state, dt) => {
-    // temps propre à la scène : l'horloge de R3F repart de zéro à chaque pause du rendu, et l'arrivée des points se rejouait à chaque retour de la scène
-    const s = st.current, C = cache, T = (s.time += Math.min(dt, 0.1));
-    const f = clamp(drive.current.f, 0, LAST);
-    const i = Math.min(LAST - 1, Math.floor(f)), t = smooth(f - i);
-    const A = STAGES[i], B = STAGES[i + 1];
-    const mix = (k: "solid" | "lines" | "gold" | "points" | "scatter") => lerp(A[k], B[k], t);
+    // temps propre à la scène : l'horloge de R3F repart de zéro à chaque pause du rendu, et l'intro se rejouait à chaque retour de la scène
+    const s = st.current, C = cache, T = (s.time += Math.min(dt, 0.1)), D = drive.current;
+    const f = clamp(D.f, 0, LAST), i = Math.min(LAST - 1, Math.floor(f)), x = f - i, t = smooth(x), A = STAGES[i], B = STAGES[i + 1];
+    const mix = (k: "solid" | "points" | "scatter" | "leaves") => lerp(A[k], B[k], t), at = (n: number) => D.p[n] ?? 0;
+    const W = state.size.width, H = state.size.height, aspect = W / H;
+    // écran large (> 1,1, même seuil que max-aspect-ratio:11/10 dans styles.css) : le buste laisse la moitié de l'écran au texte ; écran haut : il monte, le texte occupe le bas
+    const wide = aspect > 1.1;
 
-    // intro (3,4 s) : les points convergent, le plâtre monte, puis les points s'effacent
-    if (intro.go && s.t0 < 0) s.t0 = T;
+    // intro (3,4 s) : la poussière converge, le marbre monte, puis elle s'efface
+    if (intro.go && s.t0 < 0 && stage.current!.visible) s.t0 = T;
+    const more = next.current!.visible;
     const k = s.t0 < 0 ? 0 : clamp((T - s.t0) / 3.4, 0, 1);
-    if (!s.late && (k === 1 || f > 3)) { s.late = true; setLate(true); } // bloc et amphore : après l'intro, ou tout de suite si la page s'ouvre plus bas
-    // transition : à mi-chemin de deux actes (j = 1), le buste s'est défait en poussière dorée partie en orbite ; il se reforme dans l'acte suivant.
-    // Après la méthode, le buste reste entier : le marbre poli devient or. Après le CV, la mer reste calme tant que la flotte se lit : l'anneau attend la FAQ.
-    const x = f - i, j = i === CARVE ? 0 : Math.sin(Math.PI * (i === VASE && x < 0.5 ? Math.max(0, 2 * x - 0.5) : x)) ** 2;
+    const want = f > 4.3 ? 2 : k === 1 || f > 1 ? 1 : 0;
+    if (want > s.late) { s.late = want; setLate(want); }
+
+    // à mi-chemin de deux livres (j = 1), le marbre s'est défait en poussière ; il reste entier quand la caméra seule voyage (temple, frise) et quand la statue devient or
+    const j = i === 0 || i === 2 || i === FRIEZE || i === CARVE ? 0 : Math.sin(Math.PI * x) ** 2;
     let solid = Math.min(mix("solid"), 1 - j, smooth(clamp((k - 0.45) / 0.5, 0, 1)));
     const scatter = Math.max(mix("scatter"), 0.9 * j, 1 - smooth(clamp(k / 0.6, 0, 1)));
     let pts = Math.max(mix("points"), j, k < 1 ? 1 - smooth(clamp((k - 0.7) / 0.3, 0, 1)) : 0);
-    const gold = mix("gold");
 
-    // méthode : le bloc, puis le buste qu'il contient (rayons X), le tracé, la taille, le polissage
-    const cv = Math.abs(f - CARVE) < 0.5 ? carve.current : null, p = drive.current.p[CARVE] ?? 0, shop = cv ? hold(f, CARVE) : 0;
+    // méthode : le bloc, puis le buste qu'il contient (rayons X), le tracé, la taille, le polissage ; la couronne se pose à la fin
+    const cv = Math.abs(f - CARVE) < 0.5 ? carve.current : null, p = at(CARVE), shop = cv ? hold(f, CARVE) : 0;
     const xray = cv ? smooth(seg(p, 0.95, 1.35)) * (1 - smooth(seg(p, 2.1, 2.4))) : 0;
     if (carve.current) carve.current.group.visible = !!cv;
     if (cv) { cv.update(p, solid); if (p < 2.9) solid = 0; }
-    // CV : l'amphore prend la place du buste, tourne d'un tableau par chant, puis se défait en mer
-    const vz = Math.abs(f - VASE) < 0.5 ? vase.current : null, q = drive.current.p[VASE] ?? 0, pot = vz ? hold(f, VASE) : 0;
-    const melt = f < VASE + 0.5 ? meltAt(q) : 0, sea = smooth(seg(q, 5.98, 6.42)) * (1 - smooth(seg(f, VASE + 0.38, VASE + 0.66)));
-    solid = Math.min(solid, 1 - melt);
-    if (vase.current) vase.current.group.visible = !!vz;
-    if (vz) {
-      vz.update(q, solid); solid = 0;
-      const a = clamp(Math.floor(q), 0, VCAM.length - 2), e = smooth(seg(q - a, WHEEL, 1)), near = aspectFix(state.size) - 1;
-      C.pos[VASE].lerpVectors(VCAM[a][0], VCAM[a + 1][0], e); C.look[VASE].lerpVectors(VCAM[a][1], VCAM[a + 1][1], e);
-      C.pos[VASE].addScaledVector(C.D.subVectors(C.pos[VASE], C.look[VASE]), near * (1 - sea)); // fenêtre presque carrée : on recule, le texte garde sa moitié
-    }
-    pts = Math.max(pts, xray, f < VASE + 0.5 ? smooth(seg(q, 5.9, 6.06)) : 0);
+    pts = Math.max(pts, xray);
     u.uRaw.value = cv ? 1 : 0; u.uCut.value = cv ? cutAt(p) : 9; u.uPolish.value = lerp(1.0, -0.06, seg(p, 4.36, 4.62));
+    const wreath = cv ? smooth(seg(p, 4.62, 4.84)) : 1;
 
-    // caméra : plan interpolé, petite montée de grue entre deux actes, parallaxe du pointeur
-    // écran large (> 1,1, même seuil que la media query max-aspect-ratio:11/10 de styles.css) : le buste laisse la moitié de l'écran au texte ;
-    // écran haut : la caméra recule et le buste monte dans la moitié haute, le texte occupe le bas
-    const cam = state.camera as THREE.PerspectiveCamera, W = state.size.width, H = state.size.height, aspect = W / H;
-    const wide = aspect > 1.1;
-    C.P.lerpVectors(C.pos[i], C.pos[i + 1], t); C.L.lerpVectors(C.look[i], C.look[i + 1], t);
-    cam.position.copy(C.L).addScaledVector(C.D.subVectors(C.P, C.L), wide ? 1 : Math.max(1.25, 0.75 / aspect));
-    cam.position.y += Math.sin(Math.PI * (f - i)) * 0.12 - s.head.y * 0.04;
-    cam.position.x += s.head.x * 0.08;
+    // les autres métamorphoses
+    u.uJanus.value = Math.abs(f - 1) < 0.5 ? smooth(seg(at(1), 0.14, 0.44)) * smooth(seg(f, 0.5, 0.9)) : 0;
+    u.uLines.value = Math.abs(f - 2) < 0.5 ? smooth(seg(at(2), 0.06, 0.5)) * (1 - seg(f, 2.25, 2.5)) : 0;
+    u.uGold.value = f < 6.5 ? 0 : f < 7.5 ? seg(at(7), 0.0, 0.46) : f < 8.5 ? 1 : 0;
+    const lv = mix("leaves"), lm = (leaves.material as THREE.ShaderMaterial).uniforms;
+    leaves.visible = more && lv > 0.01; lm.uGrow.value = lv; lm.uScatter.value = smooth(seg(at(4), 0.3, 0.85)) * 0.95; lm.uLamp.value.set(FAR_X - 1.1, 1.5, 1.7);
+
+    // décor : le temple à l'aube et à la nuit, le mur peint au milieu, le ciel derrière
+    const night = f > 8.5 ? 1 : 0, dawn = f < 1 ? 1 - smooth(seg(f, 0.14, 0.6)) : 0, show = Math.max(dawn, night);
+    const plaster = (n: number) => (STAGES[n].wall ? 1 : 0), wallOn = i === 0 ? smooth(seg(f, 0.3, 0.8)) : lerp(plaster(i), plaster(i + 1), smooth(seg(x, 0.25, 0.75)));
+    const open = i === ARCH || i === ARCH - 1 ? hold(f, ARCH) : Math.abs(f - COLUMN) < 0.5 ? 1 : 0;
+    temple.update(T, show, night, open, !wide, Math.abs(f - COLUMN) < 0.5 ? climbAt(at(COLUMN)) / 6 : -1);
+    wall.mesh.visible = wallOn > 0.01; wall.u.uShow.value = wallOn; wall.u.uOff.value = PANEL[Math.round(f)];
+    (["uPanel", "uFrame", "uLine"] as const).forEach((n, q) => wall.u[n].value.lerpColors(C.wall[q][i], C.wall[q][i + 1], t));
+    (["uTop", "uMid", "uLow"] as const).forEach((n, q) => sky.uniforms[n].value.lerpColors(C.sky[q][i], C.sky[q][i + 1], t));
+    sky.uniforms.uTime.value = T; sky.uniforms.uNight.value = night || smooth(seg(f, 7.5, 8)) * 0.25; sky.mesh.visible = wallOn < 0.99 || !more;
+    arch.group.visible = Math.abs(f - ARCH) < 0.5; if (arch.group.visible) arch.update(seg(at(ARCH), 0.0, 0.62) * smooth(seg(f, 4.5, 4.9)), T);
+
+    // caméra : plan de chaque livre, petite montée de grue entre deux, parallaxe du pointeur
+    const cam = state.camera as THREE.PerspectiveCamera, end = at(LAST);
+    const pose = (n: number, P: THREE.Vector3, L: THREE.Vector3) => {
+      const S = STAGES[n], [a, b] = (!wide && S.tall) || S.cam;
+      P.set(...a); L.set(...b);
+      if (n === LAST) { const up = smooth(seg(end, 0.08, 0.4)); P.y += up * 0.45; L.y += up * 5.4; L.z -= up * 9; }
+      P.sub(L).multiplyScalar(wide ? (S.side === "center" ? 1 : Math.max(1, 1.62 / aspect)) : S.tall ? Math.max(1, 0.46 / aspect) : Math.max(1.25, 0.75 / aspect)).add(L);
+      if (n === FRIEZE) { const fx = Math.max(track(FRIEZE_X, at(FRIEZE), HOLD), wide ? 0 : 1.75); P.x += fx; L.x += fx; }
+      if (n === FRIEZE + 1) { P.x += FAR_X; L.x += FAR_X; }
+    };
+    pose(i, C.P, C.L); pose(i + 1, C.P2, C.L2); C.P.lerp(C.P2, t); C.L.lerp(C.L2, t);
+    cam.position.copy(C.P);
+    cam.position.z += (1 - smooth(k)) * 1.1; // l'arrivée : un pas vers le temple
+    cam.position.y += (i ? Math.sin(Math.PI * x) * 0.1 : 0) - s.head.y * 0.05;
+    cam.position.x += s.head.x * 0.1;
     cam.lookAt(C.L);
     cam.fov = lerp(A.fov, B.fov, t);
-    const side = (a: typeof A) => (a.side === "left" ? -1 : 1);
-    cam.setViewOffset(W, H, wide ? lerp(side(A), side(B), t) * lerp(0.16, 0.2, pot) * W * (1 - sea) : 0, wide ? 0 : lerp(0.16, 0.21, pot * (1 - sea)) * H, W, H); // la mer occupe toute la largeur
+    const side = (a: typeof A) => (a.side === "left" ? -1 : a.side === "right" ? 1 : 0), lift = (a: typeof A) => (a.tall ? 0 : 0.17);
+    cam.setViewOffset(W, H, wide ? lerp(side(A), side(B), t) * 0.17 * W : 0, wide ? 0 : lerp(lift(A), lift(B), t) * H, W, H);
+    wall.mesh.position.x = shelf.current!.position.x = cam.position.x;
 
-    // tête : suit le pointeur (ou flâne doucement sur tactile), amortie
-    const hx = s.moved ? s.ptr.x * 0.32 : Math.sin(T * 0.35) * 0.12, hy = s.moved ? s.ptr.y * 0.12 : Math.sin(T * 0.27) * 0.04;
-    const damp = 1 - Math.exp(-dt * 3);
+    // tête : suit le pointeur (ou flâne doucement sur tactile), amortie ; prise dans la pierre, elle ne bouge pas : c'est le bloc entier qui répond
+    const hx = s.moved ? s.ptr.x * 0.32 : Math.sin(T * 0.35) * 0.12, hy = s.moved ? s.ptr.y * 0.12 : Math.sin(T * 0.27) * 0.04, damp = 1 - Math.exp(-dt * 3);
     s.head.x += (hx - s.head.x) * damp; s.head.y += (hy - s.head.y) * damp;
-    // prise dans la pierre, la tête ne bouge pas : c'est le bloc entier (ou le vase) qui répond au pointeur
-    s.free += (((cv && p < 4.45) || vz ? 0 : 1) - s.free) * damp;
-    u.uHead.value.copy(s.head).multiplyScalar(s.free);
+    s.free += ((cv && p < 4.45 ? 0 : 1) - s.free) * damp;
+    u.uHead.value.copy(s.head).multiplyScalar(s.free); u.uHead.value.y *= 1 - u.uJanus.value;
 
-    // buste : flotte et pivote selon l'acte ; dans l'atelier, posé au sol
-    const g = bust.current!;
-    g.position.y = lerp(0.05 + Math.sin(T * 0.8) * 0.008, FLOOR, shop);
-    const spin = (n: number) => (n === CARVE ? track(TURN, p) : n === VASE ? track(VTURN, q, WHEEL) : STAGES[n].spin);
-    g.rotation.y = lerp(spin(i), spin(i + 1), t) + Math.sin(T * 0.25) * 0.03 * (1 - shop) + s.head.x * 0.3 * (1 - s.free);
+    // le buste, et sur quoi il est posé
+    const g = bust.current!, spin = (n: number) => (n === CARVE ? track(TURN, p) : n === 1 ? STAGES[1].spin + 0.55 * (at(1) - 0.5) : STAGES[n].spin);
+    g.position.x = f > FRIEZE + 0.2 && f < 4.5 ? FAR_X : 0;
+    g.rotation.y = lerp(spin(i), spin(i + 1), t) + s.head.x * 0.3 * (1 - s.free);
+    const onFloor = f < 0.55 || Math.abs(f - ARCH) < 0.5 || f > 8.5;
+    ped.current!.visible = onFloor && (f > 0.55 || dawn > 0.01); shelf.current!.visible = !onFloor && wallOn > 0.3;
+    mats.shelf.color.lerpColors(C.ledge[i], C.ledge[i + 1], t);
+    shelf.current!.position.y = -0.5 * (1 - smooth(seg(wallOn, 0.3, 0.95)));
 
     // matière
-    u.uSolid.value = solid; u.uLines.value = mix("lines"); u.uTime.value = T;
-    mat.color.lerpColors(PLASTER, GOLD, gold); mat.metalness = gold; mat.roughness = lerp(lerp(0.72, 0.4, shop), 0.26, gold);
-    const mesh = g.children[0] as THREE.Mesh;
-    mesh.visible = solid > 0.001;
-    mesh.castShadow = tier !== "low" && solid > 0.5;
-    const pm = points.material as THREE.ShaderMaterial;
-    points.visible = pts > 0.004;
-    pm.uniforms.uPoints.value = pts; pm.uniforms.uScatter.value = scatter;
-    pm.uniforms.uMorph.value = vase.current ? smooth(seg(f, VASE - 0.65, VASE - 0.35)) * (1 - smooth(seg(f, VASE + 0.35, VASE + 0.65))) : 0;
-    pm.uniforms.uSea.value = sea; pm.uniforms.uYaw.value = g.rotation.y; pm.uniforms.uEye.value = cam.position.z;
-    pm.uniforms.uSpan.value = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * aspect * 1.12;
-    pm.uniforms.uXray.value = xray; pm.depthTest = xray === 0; // rayons X : les points du buste se voient à travers la pierre
-    const scale = (H * state.viewport.dpr * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
-    pm.uniforms.uScale.value = scale; (dust.material as THREE.ShaderMaterial).uniforms.uScale.value = scale;
+    u.uSolid.value = solid; u.uTime.value = T;
+    const [body, twin, , crownTwin] = g.children as THREE.Mesh[];
+    body.visible = solid > 0.001; twin.visible = crownTwin.visible = more && body.visible && u.uJanus.value > 0.01;
+    body.castShadow = twin.castShadow = shadows && solid > 0.5;
+    laurel.current!.visible = body.visible && wreath > 0.001; laurel.current!.castShadow = body.castShadow; laurel.current!.position.y = (1 - wreath) * 0.42; laurel.current!.rotation.y = (1 - wreath) * 1.6;
+    const dm = (dust.material as THREE.ShaderMaterial).uniforms, scale = (H * state.viewport.dpr * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    dust.visible = pts > 0.004; dm.uPoints.value = pts; dm.uScatter.value = scatter; dm.uXray.value = xray; dm.uScale.value = scale; dm.uColor.value.lerpColors(C.dust[i], C.dust[i + 1], t);
+    (dust.material as THREE.Material).depthTest = xray === 0; // rayons X : le buste se voit à travers la pierre
 
-    // lumière et atmosphère
-    C.c.copy(C.bg[i]).lerp(C.bg[i + 1], t);
-    bgRef.current?.copy(C.c); fogRef.current?.color.copy(C.c);
-    const dim = 1 - Math.max(0.9 * xray, 0.8 * (cv ? smooth(seg(p, 1.6, 2.1)) * (1 - smooth(seg(p, 2.86, 3.12))) : 0)); // la lampe baisse pour les rayons X et le tracé
-    if (spot.current) {
-      spot.current.color.copy(C.key[i]).lerp(C.key[i + 1], t); spot.current.intensity = lerp(34, 22, gold) * lerp(1, 1.5 * dim, shop) * lerp(1, 1.45, pot) * (1 - 0.97 * sea);
-      spot.current.position.set(...SPOT).lerp(LAMP, Math.max(shop, pot)); target.position.set(...AIM); target.position.y = lerp(AIM[1], 0.2, shop);
-      shaft.position.copy(spot.current.position); shaft.lookAt(target.position);
+    // la constellation se trace quand la caméra se lève
+    stars.group.position.set(wide ? 3.1 : 0, wide ? 8.2 : 9.4, -13.7); stars.update(night * smooth(seg(end, 0.3, 0.62)), T, scale);
+
+    // la frise et sa lampe : elle suit la souris, sans quitter le relief regardé (le texte reste dans la pénombre) ; sur tactile, elle balaie la pierre au fil du scroll
+    const fz = frieze.current, inRow = f > 2.02 && f < 3.98;
+    lamp.current!.intensity = 0; // jamais masquée : changer le nombre de lumières ferait recompiler toutes les matières
+    if (fz) {
+      fz.group.visible = inRow;
+      if (inRow) {
+        const q = at(FRIEZE), cx = cam.position.x, sweep = q % 1, mx = s.moved ? s.ptr.x * 1.35 + (wide ? 0.46 : 0) : lerp(-0.62, 0.5, smooth(seg(sweep, 0, 0.8))), my = s.moved ? 0.62 - s.ptr.y * 0.72 : 1.1;
+        fz.update(T, dt, cx + clamp(mx, -0.75, 0.62), clamp(my, 0.12, 1.2), hold(clamp(f, 2.5, 3.5), 3));
+      }
     }
-    if (rimL.current) { rimL.current.color.copy(C.rim[i]).lerp(C.rim[i + 1], t); rimL.current.intensity = lerp(2.2, 0.8, shop) * (1 - 0.9 * sea); } // posé au sol : moins de contre-jour, sinon le sol brunit
-    const beam = ((shaft.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
-    beam.uColor.value.copy(C.key[i]).lerp(C.key[i + 1], t); beam.uAlpha.value = 0.1 * (1 - sea);
-    state.scene.environmentIntensity = Math.max(lerp(0.14, 1.1, gold) * lerp(1, dim, shop), 0.75 * pot) * (1 - 0.8 * sea); // le vernis noir vit de ses reflets
+    // la colonne : un tour par livre ; la statue d'or attend au sommet
+    const co = column.current, onCol = Math.abs(f - COLUMN) < 0.5;
+    if (co) co.group.visible = onCol;
+    g.position.y = 0;
+    if (co && onCol) { co.update(at(COLUMN), K0.set(...STAGES[COLUMN].key[2])); g.position.y = co.seat; }
+
+    // lumière
+    const K = key.current!, a = A.key[2], b = B.key[2], dim = 1 - Math.max(0.9 * xray, 0.72 * (cv ? smooth(seg(p, 1.6, 2.1)) * (1 - smooth(seg(p, 2.86, 3.12))) : 0)); // la lampe baisse pour les rayons X et le tracé
+    K.color.lerpColors(C.key[i], C.key[i + 1], t); K.intensity = lerp(A.key[1], B.key[1], t) * lerp(1, dim, shop);
+    K.position.set(lerp(a[0], b[0], t) + g.position.x, lerp(a[1], b[1], t) + 0.5, lerp(a[2], b[2], t)); target.position.set(g.position.x, 0.5, 0);
+    amb.current!.color.lerpColors(C.up[i], C.up[i + 1], t); amb.current!.groundColor.lerpColors(C.down[i], C.down[i + 1], t); amb.current!.intensity = lerp(A.amb[2], B.amb[2], t) * lerp(1, 0.35 + 0.65 * dim, shop);
+    const flick = night ? 0.9 + 0.1 * Math.sin(T * 9) * Math.sin(T * 5.3) : 1, r = lerp(A.rim[2], B.rim[2], t) * flick;
+    rimL.current!.color.lerpColors(C.rl[i], C.rl[i + 1], t); rimR.current!.color.lerpColors(C.rr[i], C.rr[i + 1], t); rimL.current!.intensity = rimR.current!.intensity = r;
+    rimL.current!.position.set(g.position.x - 1.9, 0.8, -0.6); rimR.current!.position.set(g.position.x + 1.9, 0.8, -0.6);
+    state.scene.environmentIntensity = lerp(0.8, 1.15, u.uGold.value) * (night ? 0.55 : 1) * lerp(1, dim, shop);
 
     const idx = Math.round(f);
     if (idx !== s.act) { s.act = idx; onAct(idx); }
   });
 
-  const shadows = tier !== "low";
   return (
     <>
-      <color ref={bgRef} attach="background" args={[STAGES[0].bg]} />
-      <fog ref={fogRef} attach="fog" args={[STAGES[0].bg, 3, 8]} />{/* le sol (7 m) se fond dans le noir avant son bord : pas de ligne d'horizon */}
-      <group ref={bust}>
-        <mesh geometry={geo} material={mat} receiveShadow={shadows} />
-        <primitive object={points} />
-        {late && <Suspense fallback={null}><Later api={carve} url={BLOCK} map={CARVE_MAP} make={makeBlock} /></Suspense>}
-        {late && <Suspense fallback={null}><Later api={vase} url={AMPHORA} map={PAINT(tier)} make={makePot} /></Suspense>}
+      <group ref={stage} visible={false}>
+        <primitive object={sky.mesh} />
+        <primitive object={temple.group} />
+        <mesh ref={ped} geometry={pedGeo} material={mats.plinth} receiveShadow={shadows} />
+        <group ref={next} visible={false}>
+          <primitive object={wall.mesh} />
+          <primitive object={arch.group} />
+          <primitive object={stars.group} />
+          <mesh ref={shelf} geometry={shelfGeo} material={mats.shelf} receiveShadow={shadows} />
+        </group>
+        <group ref={bust}>
+          <mesh geometry={geo} material={mats.bust} receiveShadow={shadows} />
+          <mesh geometry={geo} material={mats.twin} receiveShadow={shadows} />
+          <mesh ref={laurel} geometry={crown} material={mats.laurel} />
+          <mesh geometry={crown} material={mats.crown} />
+          <primitive object={dust} />
+          <primitive object={leaves} />
+          {late > 0 && <Optional><Suspense fallback={null}><Later api={carve} url={BLOCK} map={CARVE_MAP} make={makeBlock} post={post} /></Suspense></Optional>}
+        </group>
+        {late > 0 && <Optional><Suspense fallback={null}><Later api={frieze} url={BLOCK} map={METOPES} make={makeRow} post={post} /></Suspense></Optional>}
+        {late > 1 && <Optional><Suspense fallback={null}><Later api={column} url={BLOCK} map={COLONNE} make={makeTrajan} post={post} /></Suspense></Optional>}
       </group>
-      <primitive object={dust} />
-      <primitive object={shaft} />
       <primitive object={target} />
-      <spotLight ref={spot} position={SPOT} target={target} angle={0.36} penumbra={0.8} decay={2} intensity={34}
-        castShadow={shadows} shadow-mapSize={tier === "high" ? [2048, 2048] : [1024, 1024]} shadow-bias={-0.0002} shadow-normalBias={0.02} shadow-radius={4}
-        shadow-camera-near={0.5} shadow-camera-far={6} />
-      <directionalLight ref={rimL} position={[-1.6, 1.4, -1.6]} intensity={2.2} />
-      <directionalLight position={[1.7, 0.9, -1.3]} intensity={1.1} color="#9fb4ff" />
-      <ambientLight intensity={0.02} />
-      <mesh rotation-x={-Math.PI / 2} position-y={-0.3} receiveShadow={shadows}>
-        <planeGeometry args={[14, 14]} />
-        <meshStandardMaterial color="#0d0b09" roughness={0.85} />
-      </mesh>
+      <directionalLight ref={key} target={target} castShadow={shadows} shadow-mapSize={tier === "high" ? [2048, 2048] : [1024, 1024]} shadow-bias={-0.0004} shadow-normalBias={0.012} shadow-radius={3}
+        shadow-camera-left={-1.5} shadow-camera-right={1.5} shadow-camera-top={1.5} shadow-camera-bottom={-1.5} shadow-camera-near={0.3} shadow-camera-far={8} />
+      <hemisphereLight ref={amb} />
+      <directionalLight ref={rimL} />
+      <directionalLight ref={rimR} />
+      <pointLight ref={lamp} color="#ffc184" intensity={0} distance={5} decay={1.7} />
       <Environment resolution={256} frames={1}>
+        <color attach="background" args={["#3a332c"]} />
         <Lightformer form="rect" intensity={3} color="#ffe6c4" position={[0, 3, 1]} scale={[3, 1.2, 1]} target={[0, 0.6, 0]} />
-        <Lightformer form="rect" intensity={1.4} color="#ffd29a" position={[-2.5, 1, 0.5]} scale={[0.6, 3, 1]} target={[0, 0.6, 0]} />
-        <Lightformer form="rect" intensity={0.9} color="#a9c0ff" position={[2.5, 0.8, -0.5]} scale={[0.6, 3, 1]} target={[0, 0.6, 0]} />
-        <Lightformer form="ring" intensity={1.2} color="#ffb366" position={[0, 0.8, -3]} scale={2} target={[0, 0.6, 0]} />
+        <Lightformer form="rect" intensity={2.4} color="#ffd29a" position={[-2.5, 1, 0.8]} scale={[0.7, 3, 1]} target={[0, 0.6, 0]} />
+        <Lightformer form="rect" intensity={1.2} color="#a9c0ff" position={[2.5, 0.8, 0]} scale={[0.7, 3, 1]} target={[0, 0.6, 0]} />
+        <Lightformer form="rect" intensity={1.6} color="#ffe9cf" position={[0.4, 0.4, 3]} scale={[1.6, 0.5, 1]} target={[0, 0.6, 0]} />
       </Environment>
     </>
   );
